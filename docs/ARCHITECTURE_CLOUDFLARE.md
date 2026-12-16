@@ -144,7 +144,7 @@ The [AI binding](https://developers.cloudflare.com/ai-gateway/usage/worker-bindi
 
 | Evidence from the isolated test on 12 December 2026 | Value |
 |---|---|
-| Gateway log ID | `omitted` |
+| Gateway log ID | `01a26a89-ff7c-761e-b6ce-1d629d2ed71d` |
 | Time | 21:55:58 Singapore time (13:55:58 UTC) |
 | Model and tag | `@cf/google/gemma-4-26b-a4b-it`, `app=plantis-mara` |
 | Gateway result | HTTP 200, 1,228 ms, 277 input tokens, 46 output tokens |

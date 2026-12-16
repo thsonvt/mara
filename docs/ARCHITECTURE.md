@@ -55,7 +55,7 @@ flowchart TD
 
 ![A size M jacket for a friend has two implications. Customer preferences should keep the shopper's saved size unchanged. Product discovery should filter the catalog to size M.](./mara-domain.png)
 
-[Open full-size diagram](./mara-domain.png)
+[Open full-size diagram](./mara-domain.png) · [Edit in the private Excalidraw workspace](https://app.excalidraw.com/s/8fAwH215Qqk/6z7s2cQ6RTR)
 
 **Read each branch as a business rule.** The shopper is buying a gift. Size M should guide the search without changing the shopper's own size. This is the intended behavior to evaluate in [section 5](#5-architecture-decisions-i-would-test). The branches describe two responsibilities, independent of when the agents execute.
 
@@ -84,7 +84,7 @@ For the implementation, compare [MongoDB’s MARA reference architecture](https:
 
 ![Four production releases. Inside App, Next.js calls the FastAPI sidecar. FastAPI calls PlannerAgent, which consults ProfileAgent for shopper preferences and ProductAgent for catalog matches.](./mara-production.png)
 
-[Open full-size diagram](./mara-production.png)
+[Open full-size diagram](./mara-production.png) · [Edit in the private Excalidraw workspace](https://app.excalidraw.com/s/8fAwH215Qqk/70IfH6V4Ejd)
 
 **Read left to right.** Each dashed box represents a Helm release configured by one production YAML file. The two containers in App communicate over localhost. Blue arrows follow an example chat across Agent-to-Agent (A2A) endpoints. The numbers show the planner's usual order of calls. Results return to Planner, which sends one answer back through App. A new durable preference can trigger another Profile call.
 
@@ -176,7 +176,7 @@ The local [Compose stack](../compose.local.yaml) has eight containers and a sepa
 
 ### Alice’s jacket search from browser to database and back
 
-[View the local export](./mara-alice-search.png)
+[Open the editable Excalidraw diagram](https://app.excalidraw.com/s/8fAwH215Qqk/8bqlpmT3hB9) · [View the local export](./mara-alice-search.png)
 
 ![Alice’s query travels through FastAPI and the planner. Two specialists retrieve customer context and five search results. Three recommendations reach the storefront.](./mara-alice-search.png)
 
@@ -211,11 +211,11 @@ The tool received `max_price=null` and `waterproof=null`. All five results happe
 
 ![FastAPI calls PlannerAgent, which gets shopper context from ProfileAgent, asks ProductAgent for matches and returns three jacket recommendations to FastAPI.](./mara-agents.png)
 
-[Open full-size diagram](./mara-agents.png)
+[Open full-size diagram](./mara-agents.png) · [Edit in the private Excalidraw workspace](https://app.excalidraw.com/s/8fAwH215Qqk/8Vhd5pfmDYE)
 
 **Read from top to bottom.** This sequence summarizes an observed local chat. Solid arrows show calls, loops group each specialist's tool work, and dotted arrows show results. FastAPI is the application entry point. The other three columns are the agents. The table below counts the individual model requests behind these interactions.
 
-The local test asked for a waterproof rain jacket in size M under $160. The three recommended jackets matched the catalog constraints. The MARA trace recorded a completed workflow in **36.2 seconds**. PostgreSQL recorded **seven** successful model requests. MongoDB recorded **three** specialist tool invocations.
+The local test asked for a waterproof rain jacket in size M under $160. The three recommended jackets matched the catalog constraints. The [MARA trace](http://127.0.0.1:3100/api/trace/e4701a93-ab90-4da0-8916-09afcce3f83a) recorded a completed workflow in **36.2 seconds**. PostgreSQL recorded **seven** successful model requests. MongoDB recorded **three** specialist tool invocations.
 
 | Model request | Agent | What the model returned |
 |---|---|---|
@@ -238,7 +238,7 @@ SELECT time_sgt, agent, status, latency_ms,
        jsonb_path_query_array(response, '$.tool_calls[*].function.name') AS requested_tools,
        prompt_tokens, completion_tokens
 FROM public.mara_requests
-WHERE session_id = '00000000-0000-0000-0000-000000000000'
+WHERE session_id = 'e4701a93-ab90-4da0-8916-09afcce3f83a'
 ORDER BY time_sgt;
 ```
 

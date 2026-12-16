@@ -40,7 +40,7 @@ docker compose -f docker-compose.yml -f compose.local.yaml exec -T orchestrator 
 
 ## Inspect MongoDB on this Mac
 
-[View the PNG](./docs/mara-local-components.png)
+[Open the editable component diagram](https://app.excalidraw.com/s/8fAwH215Qqk/3e2jClsIGbG) · [View the PNG](./docs/mara-local-components.png)
 
 On the Mac, paste this URI into MongoDB Compass or another MongoDB client. Select **None** for authentication.
 

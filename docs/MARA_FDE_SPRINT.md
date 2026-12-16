@@ -1,4 +1,4 @@
-# MARA hands-on sprint for the technical rounds
+# MARA hands-on sprint for the PALO IT technical rounds
 
 **15–19 December 2026 · 3 focused hours a day · synthetic customers only**
 
