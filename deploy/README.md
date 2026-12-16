@@ -99,114 +99,42 @@ Test the PromQL demand signal against idle, queued, cross-pod, drained and missi
 docker run --rm --network none -v "$PWD/deploy/eks:/check:ro" --entrypoint /bin/promtool prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c test rules /check/queue.test.yaml
 ```
 
-## After the base stack is approved and ready
+## Run the Singapore lab when ready
 
-Complete [IAM bootstrap](aws/README.md#one-time-access-setup) first. Use the [base stack instructions](aws/README.md) to configure the intended region, stack and dedicated kubeconfig. Confirm the context is the new EKS cluster, not another cloud or the default desktop cluster. Run from the repo root. For a new release use a unique tag. Copy only committed application files and the selected model into build contexts.
+Use [lab.sh](aws/lab.sh) from the repository root. The default action checks both Kubernetes database modes and lints the CloudFormation templates. Nothing runs on a schedule. The script builds from a clean Git revision, uses a dedicated kubeconfig under `~/.aws/mara-lab-<account>/` and checks the MFA deployment role against the default account. It never changes the default Kubernetes context. Keep that state directory until deletion succeeds.
 
-```sh
-set -eu
-export AWS_REGION=ap-southeast-1
-export STACK=mara-lab
-stack_output() {
-  aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text
-}
-test "$(kubectl config current-context)" = "arn:aws:eks:$AWS_REGION:$(aws sts get-caller-identity --query Account --output text):cluster/$STACK"
-BACKEND=$(stack_output BackendRepositoryUri)
-FRONTEND=$(stack_output FrontendRepositoryUri)
-QWEN=$(stack_output QwenRepositoryUri)
-TAG=$(git rev-parse --short=12 HEAD)
-aws ecr get-login-password | docker login --username AWS --password-stdin "${BACKEND%%/*}"
-docker build --platform linux/amd64 -t mara-backend:lab backend
-tar -cf - backend/tests/*.py helpers/data/products.json helpers/data/users.json helpers/seed.py helpers/check_local.py deploy/eks/backend.Dockerfile | docker build --platform linux/amd64 -f deploy/eks/backend.Dockerfile -t "$BACKEND:$TAG" -
-docker build --platform linux/amd64 --build-arg NEXT_PUBLIC_MARA_LOCAL=eks --build-arg BACKEND_URL=http://orchestrator:8080 -t "$FRONTEND:$TAG" frontend
-MODEL_DIR="$HOME/Library/Application Support/MARA"
-MODEL=qwen3-4b-instruct-2507-q4_K_M.gguf
-test "$(shasum -a 256 "$MODEL_DIR/$MODEL" | cut -d' ' -f1)" = 85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9
-tar -cf - deploy/eks/qwen.Dockerfile -C "$MODEL_DIR" "$MODEL" | docker build --platform linux/amd64 -f deploy/eks/qwen.Dockerfile -t "$QWEN:$TAG" -
-for repo in "$BACKEND" "$FRONTEND" "$QWEN"; do docker push "$repo:$TAG"; done
-digest() {
-  aws ecr describe-images --repository-name "${1#*/}" --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text
-}
-BACKEND_DIGEST=$(digest "$BACKEND")
-FRONTEND_DIGEST=$(digest "$FRONTEND")
-QWEN_DIGEST=$(digest "$QWEN")
-```
-
-### ECS release check
-
-This stack registers a Fargate task. Starting it runs the backend regression suite with no application AWS role, public listener or inference calls. Verify the task exit code and logs before continuing. Delete the task stack before deleting its infrastructure.
+**Offline checks and local image preparation** require Bash, Git, Python 3, Docker with Linux amd64 build and emulation support, Helm and cfn-lint (or a cached uvx copy). The checks use the existing local MARA backend image for PyYAML. Set `MARA_MODEL_DIR` if the verified Qwen GGUF is outside its usual Mac folder. The build reads only committed source and that single model file. It neither logs in to ECR nor uploads images.
 
 ```sh
-aws cloudformation deploy --stack-name "$STACK-check" --template-file deploy/ecs/check.yaml --parameter-overrides RepositoryName="${BACKEND#*/}" ImageDigest="$BACKEND_DIGEST"
-TASK_DEF=$(aws cloudformation describe-stacks --stack-name "$STACK-check" --query "Stacks[0].Outputs[?OutputKey=='TaskDefinitionArn'].OutputValue | [0]" --output text)
-CLUSTER=$(stack_output EcsClusterName)
-TASK=$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$TASK_DEF" --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[$(stack_output SubnetIds)],securityGroups=[$(stack_output TaskSecurityGroupId)],assignPublicIp=ENABLED}" --query 'tasks[0].taskArn' --output text)
-test "$TASK" != None
-aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK"
-test "$(aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK" --query 'tasks[0].containers[0].exitCode' --output text)" = 0
+./deploy/aws/lab.sh check
+./deploy/aws/lab.sh build
 ```
 
-### EKS release
+**Before the paid run** review [costs and IAM setup](aws/README.md). Confirm the cluster name and Project tag are unused, all operator tools are installed (AWS CLI, kubectl, jq and curl), the account budget is acceptable and the operator can stay available for cleanup. The CLI session lasts at most one hour. Enter the next MFA code directly in Terminal when needed. The AWS budget alert and the 45-minute creation timeout do not stop a successfully created lab. Set a separate teardown reminder and allow time for deletion.
 
-Install [KEDA](https://keda.sh/docs/2.21/deploy/) once on the dedicated lab cluster before installing MARA. The application chart includes Prometheus. Its ingress rule allows the KEDA namespace to read the metrics endpoint. If migrating a previous CPU-only Qwen deployment, remove its old HPA before enabling the ScaledObject so there is exactly one controller for Qwen.
+**Only when ready to incur charges**, run the next commands individually. Review the displayed account and IPv4 /32 before confirming `up`. Each command uses the Singapore region and the `mara-lab` profile.
 
 ```sh
-helm upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 --namespace keda --create-namespace --wait --timeout 10m
-kubectl -n keda get pods
-kubectl get apiservice v1beta1.external.metrics.k8s.io
+aws sts get-caller-identity --profile mara-lab
+./deploy/aws/lab.sh up
+./deploy/aws/lab.sh status
 ```
 
-For the initial installation only, generate new credentials in the dedicated namespace. Secret values go through stdin. Use a shell without command tracing. Keep these secrets for the lifetime of the database volumes.
+The first stage creates the CloudFormation stack and hands worker capacity to Cluster Autoscaler. It does not run the application. The commands in [the infrastructure guide](aws/README.md) are the manual equivalent. Do not run them a second time. If provisioning fails, inspect stack events and wait for rollback before retrying. Preserve the run directory for recovery. If a failed stack was automatically deleted, verify its recorded stack ID is DELETE_COMPLETE before archiving the run directory manually.
+
+**Release** pushes the three private images, verifies immutable digests, runs backend tests in a Fargate task and installs Cluster Autoscaler, KEDA and the MARA chart. It initializes synthetic data and waits for the catalog index. The default is an in-cluster MongoDB development instance. For [Atlas Infinite](#atlas-infinite), configure the endpoint and secret in the dedicated namespace first and export `MONGODB_MODE=atlas`. Keep the same Git revision and database choice for the run.
 
 ```sh
-kubectl create namespace mara
-python3 - <<'PY' | kubectl -n mara create -f -
-import json, secrets
-def key():
-    return "sk-" + secrets.token_hex(32)
-for name, fields in {
-    "mara-db": {"POSTGRES_PASSWORD": secrets.token_hex(32)},
-    "mara-gateway": {"LITELLM_MASTER_KEY": key(), "LITELLM_SALT_KEY": key(), "UI_PASSWORD": secrets.token_hex(24)},
-    "mara-agent-keys": {role: key() for role in ("planner", "profile", "product")},
-}.items():
-    print("---")
-    print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":name},"stringData":fields}))
-PY
+./deploy/aws/lab.sh release
+./deploy/aws/lab.sh connect
 ```
 
-The commands below assume the default in-cluster database. For Atlas follow the [mode-specific instructions](#atlas-infinite) first. Register the role keys once on the fresh gateway. Check that the text search index has finished building before sending a chat. Never use the force option to seed a running store.
+Open [the AWS tunnel](http://127.0.0.1:3310/chat) and compare it with [the Mac app](http://127.0.0.1:3100/chat). Check model selection, agent discovery and the returned product names and prices. Bedrock calls incur separate charges. Stop the tunnel with Ctrl+C. During a load test use the lab kubeconfig printed by the script to verify actual placement, queue depth, ready replicas and latency.
+
+**Teardown** removes only the recorded disposable deployment. Stop active requests and preserve any needed lab data first. Run this even if the release failed. The command requests an explicit deletion confirmation and checks the recorded stack ID.
 
 ```sh
-MONGODB_MODE=${MONGODB_MODE:-local}
-helm upgrade --install mara deploy/eks -n mara --set-file routes=litellm.yaml --set-string mongodbMode="$MONGODB_MODE",backendImage="$BACKEND@$BACKEND_DIGEST",frontendImage="$FRONTEND@$FRONTEND_DIGEST",qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 15m
-kubectl -n mara get secret mara-agent-keys -o json | kubectl -n mara exec -i deployment/litellm -- python -c '
-import base64, json, os, sys, urllib.request
-keys = json.load(sys.stdin)["data"]
-for role in ("planner", "profile", "product"):
-    payload = {"key_alias":"mara-"+role, "models":["mara-qwen","mara-nova","mara-haiku"], "key":base64.b64decode(keys[role]).decode()}
-    req = urllib.request.Request("http://127.0.0.1:4000/key/generate", data=json.dumps(payload).encode(), headers={"Content-Type":"application/json","Authorization":"Bearer "+os.environ["LITELLM_MASTER_KEY"]})
-    with urllib.request.urlopen(req,timeout=15) as res:
-        assert json.load(res)["key"] == payload["key"]
-    print("Verified",role)
-'
-if [ "$MONGODB_MODE" = local ]; then
-  kubectl -n mara exec deployment/orchestrator -- python helpers/seed.py
-  kubectl -n mara exec deployment/orchestrator -- python -m helpers.check_local
-fi
-kubectl -n mara get pods -o wide
-kubectl -n mara wait --for=condition=Ready scaledobject/qwen --timeout=180s
-kubectl -n mara get hpa,pvc,scaledobject
-kubectl -n mara port-forward --address 127.0.0.1 service/frontend 3310:3000
+./deploy/aws/lab.sh down
 ```
 
-Open [the tunnel](http://127.0.0.1:3310/chat) and compare it with [the Mac app](http://127.0.0.1:3100/chat). Verify the Qwen EC2 label, agent discovery, a real search and the trace. Bedrock requests incur separate costs. Record previous image digests before updating. Use Helm history to select a known-good revision for rollback.
-
-During a sustained test, observe the generated `keda-hpa-qwen`, the three agent HPAs, ready pods and worker capacity. Confirm the Prometheus targets match the ready Qwen pods. Record how long a new endpoint takes to receive traffic and whether the queue and p95 fall. A brief burst may end before another model has loaded.
-
-```sh
-kubectl -n mara get hpa,pods,scaledobject
-kubectl -n mara describe scaledobject qwen
-kubectl get nodes
-```
-
-After the check, stop the tunnel and follow the [cleanup checklist](aws/README.md#remove-the-lab), including deletion of the separate task stack, namespace, lab PVCs and ECR images before the base stack. Worker shutdown alone leaves the EKS control plane billable.
+Verify [remaining resources](aws/README.md#remove-the-lab) and delayed billing. If the command encounters an unfamiliar image or an incomplete teardown, inspect the stack and ECR digests before retrying. The IAM access stack, external Atlas resources and PrivateLink endpoints are separate. Remove any lab-owned private endpoint before deleting the VPC. Do not delete shared infrastructure.

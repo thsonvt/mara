@@ -58,6 +58,8 @@ The [EBS CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.ht
 
 ## Create and verify
 
+Prefer the [lab commands](../README.md#run-the-singapore-lab-when-ready) for a fresh run. The commands below are a manual alternative for inspection and recovery. Avoid mixing manual stack creation with the automated teardown, which requires the saved stack ID.
+
 **The following deployment starts billing.** Use the reserved stack name `mara-lab` in a fresh sandbox and set `OPERATOR_CIDR` to your actual public IPv4 address followed by `/32`. Use the same account, region and shell for teardown.
 
 ```sh
