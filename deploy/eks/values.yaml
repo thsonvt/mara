@@ -1,0 +1,17 @@
+# Supply the three private image references when installing.
+backendImage: ""
+frontendImage: ""
+# Initial lab bounds, pending load tests. Each role needs a distinct worker.
+agents:
+  planner: {port: 8081, min: 1, max: 2, targetCPU: 65}
+  profile: {port: 9091, min: 1, max: 2, targetCPU: 65}
+  product: {port: 9092, min: 1, max: 4, targetCPU: 65}
+qwen:
+  min: 1
+  max: 3
+  slots: 1
+  # Additional waiting requests tolerated per replica before asking for more capacity.
+  queuedPerReplica: 0
+qwenImage: ""
+# atlas uses an existing cluster and the mara-atlas Secret in this namespace.
+mongodbMode: local

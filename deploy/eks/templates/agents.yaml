@@ -1,0 +1,62 @@
+{{- range $role, $agent := .Values.agents }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $role }}-agent-service
+spec:
+  # The HPA owns replicas so upgrades do not reset a scaled service.
+  selector:
+    matchLabels: {app: {{ $role }}-agent-service}
+  template:
+    metadata:
+      labels: {app: {{ $role }}-agent-service, mara-agent: {{ $role }}}
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - {key: mara-agent, operator: Exists}
+                  - {key: mara-agent, operator: NotIn, values: [{{ $role }}]}
+              topologyKey: kubernetes.io/hostname
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels: {mara-agent: {{ $role }}}
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: {{ $role }}
+          image: {{ required "Set backendImage" $.Values.backendImage | quote }}
+          ports: [{name: http, containerPort: {{ $agent.port }}}]
+          envFrom: [{configMapRef: {name: mara-backend}}]
+          env:
+            - {name: SERVICE, value: {{ $role }}}
+            {{- if eq $.Values.mongodbMode "atlas" }}
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef: {name: mara-atlas, key: {{ $role }}}
+            {{- end }}
+            - {name: A2A_HOST, value: {{ $role }}-agent-service}
+            - {name: {{ upper $role }}_AGENT_PORT, value: {{ $agent.port | quote }}}
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef: {name: mara-agent-keys, key: {{ $role }}}
+          readinessProbe:
+            httpGet: {path: /.well-known/agent-card.json, port: http}
+            timeoutSeconds: 4
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 1536Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $role }}-agent-service
+spec:
+  type: ClusterIP
+  selector: {app: {{ $role }}-agent-service}
+  ports: [{name: http, port: {{ $agent.port }}, targetPort: http}]
+{{ end }}

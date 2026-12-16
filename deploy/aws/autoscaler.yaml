@@ -1,0 +1,14 @@
+# Official cluster-autoscaler chart 9.59.0. Match the EKS minor version.
+cloudProvider: aws
+awsRegion: ap-southeast-1
+image:
+  tag: v1.35.3
+rbac:
+  serviceAccount:
+    name: mara-cluster-autoscaler
+autoDiscovery:
+  tags:
+    - k8s.io/cluster-autoscaler/enabled=true
+    - k8s.io/cluster-autoscaler/{{ .Values.autoDiscovery.clusterName }}=owned
+extraArgs:
+  max-nodes-total: 4

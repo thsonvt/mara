@@ -1,0 +1,128 @@
+{{- if not (has .Values.mongodbMode (list "local" "atlas")) }}
+{{- fail "mongodbMode must be local or atlas" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mara-backend
+data:
+  {{- if eq .Values.mongodbMode "local" }}
+  MONGODB_URI: "mongodb://mongo:27017/?directConnection=true"
+  {{- end }}
+  MONGODB_DATABASE: mara
+  MARA_TEXT_ONLY: "1"
+  MARA_BEDROCK: "1"
+  LLM_BASE_URL: http://litellm:4000/v1
+  LLM_MODEL: openai/mara-qwen
+  LITELLM_LOCAL_MODEL_COST_MAP: "True"
+{{- range $role, $agent := .Values.agents }}
+  {{ upper $role }}_AGENT_URL: http://{{ $role }}-agent-service:{{ $agent.port }}
+{{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mara-gateway
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mara-routes
+data:
+  routes.yaml: |
+{{ required "Pass --set-file routes=litellm.yaml" .Values.routes | replace "host.docker.internal" "qwen" | replace "store_prompts_in_spend_logs: true" "store_prompts_in_spend_logs: false" | indent 4 }}
+{{ range $name, $port := dict "frontend" 3000 "orchestrator" 8080 "litellm" 4000 "qwen" 18383 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector: {app: {{ $name }}}
+  ports: [{name: http, port: {{ $port }}, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  {{- if ne $name "qwen" }}
+  replicas: 1
+  {{- end }}
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+      {{- if eq $name "litellm" }}
+      annotations:
+        routes-checksum: {{ $.Values.routes | sha256sum | quote }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- if eq $name "qwen" }}
+      terminationGracePeriodSeconds: 180
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: qwen}}
+      {{- end }}
+      {{- if eq $name "litellm" }}
+      serviceAccountName: mara-gateway
+      volumes:
+        - name: routes
+          configMap: {name: mara-routes}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          ports: [{name: http, containerPort: {{ $port }}}]
+          {{- if eq $name "frontend" }}
+          image: {{ required "Set frontendImage" $.Values.frontendImage | quote }}
+          readinessProbe:
+            httpGet: {path: /chat, port: http}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+          {{- else if eq $name "orchestrator" }}
+          image: {{ required "Set backendImage" $.Values.backendImage | quote }}
+          envFrom: [{configMapRef: {name: mara-backend}}]
+          env:
+            - {name: SERVICE, value: orchestrator}
+            {{- if eq $.Values.mongodbMode "atlas" }}
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef: {name: mara-atlas, key: orchestrator}
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /api/chat/models, port: http}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+          {{- else if eq $name "litellm" }}
+          image: docker.litellm.ai/berriai/litellm@sha256:64fa7b0363586fbf7bb4498d602cc41fe1b9419d2dda0851a3ff269ff11a3dbb
+          args: ["--config", "/etc/mara/routes.yaml", "--port", "4000"]
+          volumeMounts: [{name: routes, mountPath: /etc/mara, readOnly: true}]
+          envFrom: [{secretRef: {name: mara-gateway}}]
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: mara-db, key: POSTGRES_PASSWORD}
+            - {name: DATABASE_URL, value: "postgresql://litellm:$(POSTGRES_PASSWORD)@gateway-db:5432/litellm"}
+            - {name: LITELLM_LOCAL_MODEL_COST_MAP, value: "True"}
+            - {name: AWS_EC2_METADATA_DISABLED, value: "true"}
+          readinessProbe:
+            httpGet: {path: /health/liveliness, port: http}
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 500m, memory: 1536Mi}
+          {{- else }}
+          image: {{ required "Set qwenImage" $.Values.qwenImage | quote }}
+          args: ["--model", "/model.gguf", "--alias", "qwen3-4b-local", "--host", "0.0.0.0", "--port", "18383", "--ctx-size", "16384", "--parallel", {{ $.Values.qwen.slots | quote }}, "--threads", "3", "--jinja", "--metrics"]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: "2", memory: 5Gi}
+            limits: {cpu: "3", memory: 8Gi}
+          {{- end }}
+{{ end }}

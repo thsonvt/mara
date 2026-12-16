@@ -260,13 +260,14 @@ export default function ChatPage() {
         {(Object.keys(models).length > 0 || model) && <div className="advisor-model">
           <label>Model
             <select value={model} disabled={loading || !!sessionId} onChange={e => setModel(e.target.value)}>
-              <option value="">Qwen 3 4B · Local</option>
+              <option value="">Qwen 3 4B · {process.env.NEXT_PUBLIC_MARA_LOCAL === "eks" ? "EC2" : "Local"}</option>
               {Object.entries(models).map(([id, name]) =>
                 <option key={id} value={id}>{name} · AWS</option>)}
               {model && !models[model] && <option value={model}>AWS unavailable</option>}
             </select>
           </label>
           {model && <p>Bedrock global inference sends chat and tool data to AWS. Use sample data only.</p>}
+          {!model && process.env.NEXT_PUBLIC_MARA_LOCAL === "eks" && <p>Qwen runs on AWS. Use sample data only.</p>}
           {sessionId && <p>Start a new chat to switch models.</p>}
         </div>}
         {errorMsg && (
@@ -418,7 +419,9 @@ export default function ChatPage() {
               <Tab name={<span className="flex items-center gap-1.5"><Icon glyph="AIModel" size={14} />Agents</span>}>
                 <div className="p-4 pt-3">
                   <WhyMongoDBBanner title="🍃 Why MongoDB for Agentic AI">
-                    {process.env.NEXT_PUBLIC_MARA_LOCAL === "1"
+                    {process.env.NEXT_PUBLIC_MARA_LOCAL === "eks"
+                      ? `Google ADK · EKS · ${model ? "Amazon Bedrock" : "Qwen on EC2"} · MongoDB · Text search`
+                      : process.env.NEXT_PUBLIC_MARA_LOCAL === "1"
                       ? `Google ADK · A2A · ${model ? "Amazon Bedrock" : "llama.cpp"} · MongoDB Local · Text search`
                       : "Google ADK · A2A · MongoDB Atlas · Voyage AI"}
                   </WhyMongoDBBanner>

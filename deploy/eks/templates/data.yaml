@@ -1,0 +1,78 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: mara-lab-gp3
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Delete
+{{- $databases := dict "gateway-db" 5432 }}
+{{- if eq .Values.mongodbMode "local" }}
+{{- $_ := set $databases "mongo" 27017 }}
+{{- end }}
+{{ range $name, $port := $databases }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  clusterIP: None
+  selector: {app: {{ $name }}}
+  ports: [{port: {{ $port }}}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  serviceName: {{ $name }}
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: {{ $name }}
+          ports: [{containerPort: {{ $port }}}]
+          {{- if eq $name "mongo" }}
+          image: mongodb/mongodb-atlas-local:8.3.3
+          volumeMounts:
+            - {name: data, mountPath: /data/db, subPath: db}
+            - {name: data, mountPath: /data/configdb, subPath: configdb}
+            - {name: data, mountPath: /data/mongot, subPath: mongot}
+          readinessProbe:
+            exec:
+              command: ["/usr/local/bin/runner", "healthcheck"]
+            timeoutSeconds: 15
+          resources:
+            requests: {cpu: 500m, memory: 2Gi}
+          {{- else }}
+          image: postgres:16
+          envFrom: [{secretRef: {name: mara-db}}]
+          env:
+            - {name: POSTGRES_USER, value: litellm}
+            - {name: POSTGRES_DB, value: litellm}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data, subPath: pgdata}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "litellm"]
+          resources:
+            requests: {cpu: 200m, memory: 512Mi}
+          {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: {mara-storage: {{ $name }}}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: mara-lab-gp3
+        resources:
+          requests: {storage: 10Gi}
+{{ end }}

@@ -1,0 +1,54 @@
+{{- $q := .Values.qwen }}
+{{- if or (lt (int $q.slots) 1) (lt (int $q.min) 1) (lt (int $q.max) (int $q.min)) (lt (int $q.queuedPerReplica) 0) }}
+{{- fail "Invalid Qwen replica, slot or queue bounds" }}
+{{- end }}
+# KEDA owns the only HPA for Qwen. The three agent HPAs remain independent.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: qwen
+spec:
+  scaleTargetRef:
+    name: qwen
+  minReplicaCount: {{ $q.min }}
+  maxReplicaCount: {{ $q.max }}
+  pollingInterval: 15
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+  triggers:
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        serverAddress: http://mara-prometheus.{{ .Release.Namespace }}.svc.cluster.local:9090
+        query: sum(llamacpp:requests_deferred{job="mara-qwen"}) + sum(llamacpp:requests_processing{job="mara-qwen"})
+        threshold: {{ add $q.slots $q.queuedPerReplica | quote }}
+        ignoreNullValues: "false"
+{{- $targets := dict }}
+{{- range $role, $agent := .Values.agents }}
+{{- $_ := set $targets (printf "%s-agent-service" $role) $agent }}
+{{- end }}
+{{- range $name, $policy := $targets }}
+{{- if or (lt (int $policy.min) 1) (lt (int $policy.max) (int $policy.min)) (lt (int $policy.targetCPU) 1) (gt (int $policy.targetCPU) 100) }}
+{{- fail (printf "Invalid replica bounds or CPU target for %s" $name) }}
+{{- end }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ $name }}}
+  minReplicas: {{ $policy.min }}
+  maxReplicas: {{ $policy.max }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: {{ $policy.targetCPU }}}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+{{ end }}

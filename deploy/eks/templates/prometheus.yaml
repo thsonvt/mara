@@ -1,0 +1,78 @@
+# Headless DNS gives Prometheus one target per ready llama.cpp pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: qwen-metrics
+spec:
+  clusterIP: None
+  selector: {app: qwen}
+  ports: [{name: http, port: 18383, targetPort: http}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mara-prometheus
+data:
+  prometheus.yml: |
+    scrape_configs:
+      - job_name: mara-qwen
+        scrape_interval: 5s
+        scrape_timeout: 4s
+        dns_sd_configs:
+          - names: ["qwen-metrics.{{ .Release.Namespace }}.svc.cluster.local"]
+            type: A
+            port: 18383
+            refresh_interval: 5s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mara-prometheus
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: mara-prometheus}
+  template:
+    metadata:
+      labels: {app: mara-prometheus}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: prometheus
+          image: prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=2h"]
+          ports: [{name: http, containerPort: 9090}]
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/prometheus, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: mara-prometheus}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mara-prometheus
+spec:
+  type: ClusterIP
+  selector: {app: mara-prometheus}
+  ports: [{name: http, port: 9090, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keda-read-metrics
+spec:
+  podSelector:
+    matchLabels: {app: mara-prometheus}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: keda}
+      ports: [{port: 9090, protocol: TCP}]

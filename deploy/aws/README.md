@@ -1,0 +1,98 @@
+# Disposable MARA infrastructure in Singapore
+
+[lab.yaml](lab.yaml) provisions the infrastructure only. The EC2 machines are the EKS workers. The ECS cluster stays idle until a standalone Fargate task starts. Use the [EKS chart](../eks/) and [ECS task](../ecs/) separately.
+
+## Before creating anything
+
+- Compare the AWS console account and role with the CLI output below. Use a dedicated sandbox with a verified budget alert, an agreed end time and permission to create **and remove** the stack. Budget alerts can lag. There is no automatic shutdown.
+- Check two available zones with `m6i.xlarge` capacity and at least 12 free Standard On-Demand vCPUs in `ap-southeast-1` (16 for four nodes). Allow extra capacity for maintenance. Verify [EKS standard support](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html) for 1.35 and compatible add-ons.
+- The deploying principal needs CloudFormation, VPC, EC2, EKS, ECR, ECS and IAM permissions, including role creation, passing roles and service-linked role creation if needed. The EKS creator receives admin access. Deploy directly as the intended operator or arrange an EKS access entry for that operator if using a separate CloudFormation execution role.
+- Confirm both inference profiles are available to the account, the provider access requirements are met and organizational policies allow [global inference](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html). Requests originate in Singapore and may be processed worldwide. Use synthetic data and approved private images only.
+
+Run from the repository root. The following commands inspect identity, supported versions and the template without provisioning resources.
+
+```sh
+export AWS_REGION=ap-southeast-1
+aws configure list
+aws sts get-caller-identity
+aws eks describe-cluster-versions --cluster-versions 1.35 --query 'clusterVersions[].[clusterVersion,versionStatus,endOfStandardSupportDate]'
+aws eks describe-addon-versions --kubernetes-version 1.35 --query 'addons[?contains(`["vpc-cni","eks-pod-identity-agent","aws-ebs-csi-driver","metrics-server"]`,addonName)].addonName'
+aws cloudformation validate-template --template-body file://deploy/aws/lab.yaml
+```
+
+For an offline schema check with [cfn-lint](https://github.com/aws-cloudformation/cfn-lint) installed, run `cfn-lint -r ap-southeast-1 -t deploy/aws/lab.yaml`.
+
+## Cost and access
+
+Estimate **US$0.82/hour** for [EKS standard support at US$0.10/hour](https://aws.amazon.com/eks/pricing/) and three Linux On-Demand workers at [US$0.24/hour each in Singapore](https://cloud.cloudquell.com/aws/ec2/m6i.xlarge/ap-southeast-1/). Verify the third-party EC2 estimate against [AWS rates](https://aws.amazon.com/ec2/pricing/on-demand/) before launch. This excludes three [public IPv4 addresses](https://aws.amazon.com/vpc/pricing/), [150 GiB of gp3 root disks](https://aws.amazon.com/ebs/pricing/), PVCs, ECR storage, data transfer, logs, Fargate task runtime and Bedrock usage. The workers and EKS accrue charges even with zero traffic.
+
+The dedicated VPC uses two public subnets for internet egress without NAT. The workers have public IPv4 addresses, no SSH key and no public inbound security group rules. EKS uses its private endpoint internally and limits the public Kubernetes API to the operator's IPv4 `/32`. Keep application services internal and use localhost port forwarding. The Fargate task requires `assignPublicIp=ENABLED` and the supplied security group with HTTPS egress only. This is a private application with internet access, unsuitable for a private-subnet-only policy.
+
+The node role includes CNI networking rights. IMDSv2 with a hop limit of one restricts ordinary pods. Keep untrusted workloads and host-networked application pods off this cluster. The [VPC CNI add-on](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html) takes over the initial plugin and enables Kubernetes NetworkPolicy. The chart supplies the policies and anti-affinity separating agent roles by host. [Metrics Server](https://docs.aws.amazon.com/eks/latest/userguide/community-addons.html) supports replica scaling. Install Cluster Autoscaler below to let pending replicas trigger a fourth worker.
+
+The [EBS CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.html) and `mara/mara-gateway` have separate Pod Identity roles. Use the chart's encrypted gp3 storage class. LiteLLM needs the [default SDK credential chain](https://docs.aws.amazon.com/eks/latest/userguide/pod-id-minimum-sdk.html) and a compatible SDK. Keep static AWS credentials out of the containers. Only the gateway role grants model invocation, scoped to the two global profiles in [litellm.yaml](../../litellm.yaml).
+
+## Create and verify
+
+**The following deployment starts billing.** Use a fresh stack name and set `OPERATOR_CIDR` to your actual public IPv4 address followed by `/32`. Use the same account, region and shell for teardown.
+
+```sh
+export STACK=mara-lab
+aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --capabilities CAPABILITY_IAM --parameter-overrides OperatorCidr="${OPERATOR_CIDR:?Set the operator IPv4 /32}"
+aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output table
+```
+
+Use the three repository URI outputs for immutable Linux amd64 images with unique tags. Record each digest for deployment, rollback and cleanup. Use `EcsClusterName`, `SubnetIds` and `TaskSecurityGroupId` for the standalone task. Keep Kubernetes access local to this shell with a fresh kubeconfig.
+
+```sh
+export KUBECONFIG="$(mktemp -d)/config"
+aws eks update-kubeconfig --name "$STACK" --kubeconfig "$KUBECONFIG"
+kubectl get nodes -o wide
+kubectl -n kube-system get pods
+kubectl top nodes
+```
+
+Expect three Ready workers and metrics after the first collection interval. After the chart install check `kubectl -n mara get pods -o wide`, `kubectl -n mara get pvc,hpa` and verify a request through each model. Check the planner, profile and product pods have distinct node names. Template validation alone proves none of these runtime checks.
+
+## Enable automatic EC2 capacity
+
+[EKS requires all three scaling fields at creation](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-eks-nodegroup-scalingconfig.html). After creating the group once, remove the initial desired size with the following stack update. Keep `BootstrapWorkers=no` on subsequent updates so [Cluster Autoscaler](https://docs.aws.amazon.com/eks/latest/best-practices/cas.html) owns capacity. A replacement group requires repeating the bootstrap sequence.
+
+```sh
+aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --capabilities CAPABILITY_IAM --parameter-overrides BootstrapWorkers=no OperatorCidr="${OPERATOR_CIDR:?Set the operator IPv4 /32}"
+GROUP=$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[?OutputKey==`NodegroupName`].OutputValue | [0]' --output text)
+ASG=$(aws eks describe-nodegroup --cluster-name "$STACK" --nodegroup-name "$GROUP" --query 'nodegroup.resources.autoScalingGroups[0].name' --output text)
+aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" --query 'AutoScalingGroups[0].Tags[].[Key,Value]' --output table
+```
+
+Check the managed group's tags before installation. Discovery requires `k8s.io/cluster-autoscaler/enabled=true` and `k8s.io/cluster-autoscaler/<stack-name>=owned`. The dedicated Pod Identity role permits capacity changes and instance termination only for enabled EKS groups matching both `eks:cluster-name` and `eks:nodegroup-name` for these workers. Investigate any missing tags before proceeding. Match the [controller](https://github.com/kubernetes/autoscaler/releases/tag/cluster-autoscaler-1.35.3) minor version to EKS.
+
+```sh
+helm upgrade --install mara-autoscaler cluster-autoscaler --repo https://kubernetes.github.io/autoscaler --version 9.59.0 --namespace kube-system -f deploy/aws/autoscaler.yaml --set-string autoDiscovery.clusterName="$STACK" --wait
+kubectl -n kube-system logs -l app.kubernetes.io/instance=mara-autoscaler --tail=40
+kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml
+```
+
+Verify the status lists the expected group with minimum 3 and maximum 4. An agent or inference HPA can request replicas that fit on the existing nodes. Only unschedulable pods that would fit on a fresh worker can trigger scale-out. A fourth CPU worker increases the estimated hourly baseline to US$1.06 before disk and IP costs. During a load test, watch `kubectl -n mara get hpa,pods -w` alongside `kubectl get nodes -w`. Confirm any fourth worker drains after demand drops and pods can move. Volume placement or disruption constraints may prevent scale-in. Additional replicas may stay Pending at the cap.
+
+## Remove the lab
+
+1. Record the stack ID, outputs, running task ARNs and PVC volume IDs. Stop lab tasks, wait for them to stop and delete the separate ECS task stack. Remove any lab load balancers while their controllers still run.
+2. Run `helm uninstall mara-autoscaler -n kube-system` to stop capacity changes. Export any data you need before uninstalling the release. Run `helm uninstall mara -n mara` if installed under that name. After removing the MARA ScaledObject, uninstall KEDA with `helm uninstall keda -n keda` only if this lab installed it exclusively. Check `kubectl -n mara get pvc` and `kubectl get pv`. Delete only remaining disposable lab claims and verify the associated EBS volumes disappear **while the CSI driver is still running**.
+3. The three private ECR repositories have `EmptyOnDelete: false`. For each output URI (backend, frontend and Qwen), inspect the repository name after the first slash. Remove only verified lab digests. A digest deletion removes every tag pointing at that image. For multi-platform images remove the parent index before its unreferenced children. Stop if any unfamiliar images remain. All three repositories must be empty for normal stack deletion.
+
+```sh
+aws ecr describe-images --repository-name "${REPO:?Set one lab repository name}" --query 'imageDetails[].[imageDigest,imageTags]'
+aws ecr batch-delete-image --repository-name "$REPO" --image-ids imageDigest="${DIGEST:?Set one verified lab digest}"
+aws ecr list-images --repository-name "$REPO"
+```
+
+4. After checking the target stack ID against your saved value, delete the infrastructure. Confirm the waiter succeeds. Inspect stack events if deletion fails.
+
+```sh
+aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackId'
+aws cloudformation delete-stack --stack-name "$STACK"
+aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+```
+
+5. Check the recorded IDs in Singapore for leftover EC2 instances, EBS volumes, IPs, network interfaces, clusters, repositories and logs. Review costs again after billing data catches up.
