@@ -25,11 +25,14 @@ Resources:
   Vpc:
     Type: AWS::EC2::VPC
     Properties:
+      Tags: [{Key: Project, Value: mara-lab}]
       CidrBlock: 10.84.0.0/16
       EnableDnsSupport: true
       EnableDnsHostnames: true
   InternetGateway:
     Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{Key: Project, Value: mara-lab}]
   GatewayAttachment:
     Type: AWS::EC2::VPCGatewayAttachment
     Properties:
@@ -38,6 +41,7 @@ Resources:
   Routes:
     Type: AWS::EC2::RouteTable
     Properties:
+      Tags: [{Key: Project, Value: mara-lab}]
       VpcId: !Ref Vpc
   InternetRoute:
     Type: AWS::EC2::Route
@@ -49,6 +53,7 @@ Resources:
   SubnetA:
     Type: AWS::EC2::Subnet
     Properties:
+      Tags: [{Key: Project, Value: mara-lab}]
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs '']
       CidrBlock: 10.84.0.0/24
@@ -56,6 +61,7 @@ Resources:
   SubnetB:
     Type: AWS::EC2::Subnet
     Properties:
+      Tags: [{Key: Project, Value: mara-lab}]
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs '']
       CidrBlock: 10.84.1.0/24
@@ -71,23 +77,13 @@ Resources:
       SubnetId: !Ref SubnetB
       RouteTableId: !Ref Routes
 
-  ClusterRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: eks.amazonaws.com}
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
   Cluster:
     Type: AWS::EKS::Cluster
     DependsOn: [RoutesA, RoutesB, InternetRoute]
     Properties:
-      Name: !Ref AWS::StackName
-      RoleArn: !GetAtt ClusterRole.Arn
+      Name: mara-lab
+      Tags: [{Key: Project, Value: mara-lab}]
+      RoleArn: !ImportValue MaraLabClusterRoleArn
       Version: '1.35'
       UpgradePolicy: {SupportType: STANDARD}
       AccessConfig:
@@ -99,23 +95,16 @@ Resources:
         EndpointPublicAccess: true
         PublicAccessCidrs: [!Ref OperatorCidr]
 
-  NodeRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: ec2.amazonaws.com}
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
-        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
-        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
   NodeTemplate:
     Type: AWS::EC2::LaunchTemplate
     Properties:
+      TagSpecifications:
+        - ResourceType: launch-template
+          Tags: [{Key: Project, Value: mara-lab}]
       LaunchTemplateData:
+        TagSpecifications:
+          - ResourceType: instance
+            Tags: [{Key: Project, Value: mara-lab}]
         MetadataOptions:
           HttpTokens: required
           HttpPutResponseHopLimit: 1
@@ -130,7 +119,8 @@ Resources:
     Type: AWS::EKS::Nodegroup
     Properties:
       ClusterName: !Ref Cluster
-      NodeRole: !GetAtt NodeRole.Arn
+      NodegroupName: mara-lab-workers
+      NodeRole: !ImportValue MaraLabNodeRoleArn
       AmiType: AL2023_x86_64_STANDARD
       InstanceTypes: [m6i.xlarge]
       CapacityType: ON_DEMAND
@@ -163,53 +153,6 @@ Resources:
       ClusterName: !Ref Cluster
       AddonName: eks-pod-identity-agent
 
-  AutoscalerRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: pods.eks.amazonaws.com}
-            Action: [sts:AssumeRole, sts:TagSession]
-            Condition:
-              StringEquals:
-                aws:RequestTag/eks-cluster-arn: !GetAtt Cluster.Arn
-                aws:RequestTag/kubernetes-namespace: kube-system
-                aws:RequestTag/kubernetes-service-account: mara-cluster-autoscaler
-      Policies:
-        - PolicyName: ScaleLabWorkers
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - autoscaling:SetDesiredCapacity
-                  - autoscaling:TerminateInstanceInAutoScalingGroup
-                Resource: !Sub arn:aws:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/eks-*
-                Condition:
-                  StringEquals:
-                    aws:ResourceTag/k8s.io/cluster-autoscaler/enabled: 'true'
-                    aws:ResourceTag/eks:cluster-name: !Ref Cluster
-                    aws:ResourceTag/eks:nodegroup-name: !GetAtt Workers.NodegroupName
-              - Effect: Allow
-                Action:
-                  - autoscaling:DescribeAutoScalingGroups
-                  - autoscaling:DescribeAutoScalingInstances
-                  - autoscaling:DescribeLaunchConfigurations
-                  - autoscaling:DescribeScalingActivities
-                  - autoscaling:DescribeTags
-                  - ec2:DescribeImages
-                  - ec2:DescribeInstanceTypes
-                  - ec2:DescribeLaunchTemplateVersions
-                  - ec2:GetInstanceTypesFromInstanceRequirements
-                Resource: '*'
-                Condition:
-                  StringEquals:
-                    aws:RequestedRegion: !Ref AWS::Region
-              - Effect: Allow
-                Action: eks:DescribeNodegroup
-                Resource: !GetAtt Workers.Arn
   AutoscalerIdentity:
     Type: AWS::EKS::PodIdentityAssociation
     DependsOn: PodIdentity
@@ -217,24 +160,8 @@ Resources:
       ClusterName: !Ref Cluster
       Namespace: kube-system
       ServiceAccount: mara-cluster-autoscaler
-      RoleArn: !GetAtt AutoscalerRole.Arn
+      RoleArn: !ImportValue MaraLabAutoscalerRoleArn
 
-  StorageRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: pods.eks.amazonaws.com}
-            Action: [sts:AssumeRole, sts:TagSession]
-            Condition:
-              StringEquals:
-                aws:RequestTag/eks-cluster-arn: !GetAtt Cluster.Arn
-                aws:RequestTag/kubernetes-namespace: kube-system
-                aws:RequestTag/kubernetes-service-account: ebs-csi-controller-sa
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AmazonEBSCSIDriverPolicyV2
   Storage:
     Type: AWS::EKS::Addon
     DependsOn: PodIdentity
@@ -243,57 +170,8 @@ Resources:
       AddonName: aws-ebs-csi-driver
       PodIdentityAssociations:
         - ServiceAccount: ebs-csi-controller-sa
-          RoleArn: !GetAtt StorageRole.Arn
+          RoleArn: !ImportValue MaraLabStorageRoleArn
 
-  GatewayRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: pods.eks.amazonaws.com}
-            Action: [sts:AssumeRole, sts:TagSession]
-            Condition:
-              StringEquals:
-                aws:RequestTag/eks-cluster-arn: !GetAtt Cluster.Arn
-                aws:RequestTag/kubernetes-namespace: mara
-                aws:RequestTag/kubernetes-service-account: mara-gateway
-      Policies:
-        - PolicyName: InvokeMaraProfiles
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
-                Resource:
-                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.nova-2-lite-v1:0
-                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0
-                Condition:
-                  StringEquals:
-                    aws:RequestedRegion: !Ref AWS::Region
-              - Effect: Allow
-                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
-                Resource:
-                  - !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-2-lite-v1:0
-                  - !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
-                Condition:
-                  StringEquals:
-                    aws:RequestedRegion: !Ref AWS::Region
-                    bedrock:InferenceProfileArn:
-                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.nova-2-lite-v1:0
-                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0
-              - Effect: Allow
-                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
-                Resource:
-                  - arn:aws:bedrock:::foundation-model/amazon.nova-2-lite-v1:0
-                  - arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
-                Condition:
-                  StringEquals:
-                    aws:RequestedRegion: unspecified
-                    bedrock:InferenceProfileArn:
-                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.nova-2-lite-v1:0
-                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0
   GatewayIdentity:
     Type: AWS::EKS::PodIdentityAssociation
     DependsOn: PodIdentity
@@ -301,13 +179,16 @@ Resources:
       ClusterName: !Ref Cluster
       Namespace: mara
       ServiceAccount: mara-gateway
-      RoleArn: !GetAtt GatewayRole.Arn
+      RoleArn: !ImportValue MaraLabGatewayRoleArn
 
   EcsCluster:
     Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: mara-lab
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
+      Tags: [{Key: Project, Value: mara-lab}]
       GroupDescription: MARA standalone Fargate task, HTTPS egress only
       VpcId: !Ref Vpc
       SecurityGroupEgress:
@@ -318,16 +199,19 @@ Resources:
   Backend:
     Type: AWS::ECR::Repository
     Properties:
+      RepositoryName: mara-lab/backend
       ImageTagMutability: IMMUTABLE
       EmptyOnDelete: false
   Frontend:
     Type: AWS::ECR::Repository
     Properties:
+      RepositoryName: mara-lab/frontend
       ImageTagMutability: IMMUTABLE
       EmptyOnDelete: false
   Qwen:
     Type: AWS::ECR::Repository
     Properties:
+      RepositoryName: mara-lab/qwen
       ImageTagMutability: IMMUTABLE
       EmptyOnDelete: false
 
@@ -336,8 +220,6 @@ Outputs:
     Value: !Ref Cluster
   NodegroupName:
     Value: !GetAtt Workers.NodegroupName
-  GatewayRoleArn:
-    Value: !GetAtt GatewayRole.Arn
   EcsClusterName:
     Value: !Ref EcsCluster
   TaskSecurityGroupId:

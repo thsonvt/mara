@@ -1,0 +1,489 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: MARA lab IAM bootstrap for a trusted administrator. Creates only roles and their policies.
+Rules:
+  SingaporeOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
+        AssertDescription: Create this stack in Singapore.
+Resources:
+  ClusterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabClusterRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: eks.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+
+  NodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabNodeRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly
+        - arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy
+
+  StorageRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabStorageRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: pods.eks.amazonaws.com}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
+                aws:RequestTag/kubernetes-namespace: kube-system
+                aws:RequestTag/kubernetes-service-account: ebs-csi-controller-sa
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEBSCSIDriverPolicyV2
+
+  AutoscalerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabAutoscalerRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: pods.eks.amazonaws.com}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
+                aws:RequestTag/kubernetes-namespace: kube-system
+                aws:RequestTag/kubernetes-service-account: mara-cluster-autoscaler
+      Policies:
+        - PolicyName: ScaleLabWorkers
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - autoscaling:SetDesiredCapacity
+                  - autoscaling:TerminateInstanceInAutoScalingGroup
+                Resource: !Sub arn:aws:autoscaling:${AWS::Region}:${AWS::AccountId}:autoScalingGroup:*:autoScalingGroupName/eks-*
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/k8s.io/cluster-autoscaler/enabled: 'true'
+                    aws:ResourceTag/eks:cluster-name: mara-lab
+                    aws:ResourceTag/eks:nodegroup-name: mara-lab-workers
+              - Effect: Allow
+                Action:
+                  - autoscaling:DescribeAutoScalingGroups
+                  - autoscaling:DescribeAutoScalingInstances
+                  - autoscaling:DescribeLaunchConfigurations
+                  - autoscaling:DescribeScalingActivities
+                  - autoscaling:DescribeTags
+                  - ec2:DescribeImages
+                  - ec2:DescribeInstanceTypes
+                  - ec2:DescribeLaunchTemplateVersions
+                  - ec2:GetInstanceTypesFromInstanceRequirements
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: eks:DescribeNodegroup
+                Resource: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:nodegroup/mara-lab/mara-lab-workers/*
+
+  GatewayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabGatewayRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: pods.eks.amazonaws.com}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
+                aws:RequestTag/kubernetes-namespace: mara
+                aws:RequestTag/kubernetes-service-account: mara-gateway
+      Policies:
+        - PolicyName: InvokeMaraProfiles
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.nova-2-lite-v1:0
+                  - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-2-lite-v1:0
+                  - !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+                    bedrock:InferenceProfileArn:
+                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.nova-2-lite-v1:0
+                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - arn:aws:bedrock:::foundation-model/amazon.nova-2-lite-v1:0
+                  - arn:aws:bedrock:::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: unspecified
+                    bedrock:InferenceProfileArn:
+                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.amazon.nova-2-lite-v1:0
+                      - !Sub arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabExecutionRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ecs-tasks.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: ReadImageAndLog
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/mara-lab/backend'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/mara-lab/check:*'
+
+  Deployer:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabDeployer
+      Description: One-hour MFA sessions for the private Singapore lab.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:user/admin'
+            Action: sts:AssumeRole
+            Condition:
+              Bool: {aws:MultiFactorAuthPresent: 'true'}
+      Policies:
+        - PolicyName: LabIdentity
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: SingaporeOnly
+                Effect: Deny
+                NotAction: ['iam:*', 'sts:*']
+                Resource: '*'
+                Condition:
+                  StringNotEquals: {aws:RequestedRegion: ap-southeast-1}
+              - Sid: InspectLabRoles
+                Effect: Allow
+                Action: [iam:GetRole, iam:ListAttachedRolePolicies]
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/MaraLab*'
+              - Sid: EksWorkloadRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt ClusterRole.Arn
+                  - !GetAtt StorageRole.Arn
+                  - !GetAtt GatewayRole.Arn
+                  - !GetAtt AutoscalerRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: [eks.amazonaws.com, pods.eks.amazonaws.com]
+              - Sid: NodeRoleOnly
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt NodeRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: [ec2.amazonaws.com, eks.amazonaws.com]
+              - Sid: CheckTaskOnly
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ExecutionRole.Arn
+                Condition:
+                  StringEquals: {iam:PassedToService: ecs-tasks.amazonaws.com}
+              - Sid: ServiceLinkedRolesOnFirstUse
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/aws-service-role/*'
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName:
+                      - eks.amazonaws.com
+                      - eks-nodegroup.amazonaws.com
+                      - autoscaling.amazonaws.com
+                      - ecs.amazonaws.com
+        - PolicyName: SingaporeLab
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: LabStacksOnly
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:ListStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:ContinueUpdateRollback
+                  - cloudformation:DeleteStack
+                Resource:
+                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/mara-lab/*'
+                  - !Sub 'arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/mara-lab-check/*'
+              - Sid: InventoryAndValidation
+                Effect: Allow
+                Action:
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ListExports
+                  - ec2:DescribeAvailabilityZones
+                  - ec2:DescribeImages
+                  - ec2:DescribeInstances
+                  - ec2:DescribeInstanceTypeOfferings
+                  - ec2:DescribeInstanceTypes
+                  - ec2:DescribeInternetGateways
+                  - ec2:DescribeKeyPairs
+                  - ec2:DescribeLaunchTemplates
+                  - ec2:DescribeLaunchTemplateVersions
+                  - ec2:DescribeNetworkAcls
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2:DescribeRouteTables
+                  - ec2:DescribeSecurityGroups
+                  - ec2:DescribeSecurityGroupRules
+                  - ec2:DescribeSubnets
+                  - ec2:DescribeTags
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeVpcAttribute
+                  - ec2:DescribeVpcEncryptionControls
+                  - ec2:DescribeVpcs
+                  - autoscaling:DescribeAutoScalingGroups
+                  - eks:ListClusters
+                  - eks:DescribeClusterVersions
+                  - eks:DescribeAddonVersions
+                  - ecr:GetAuthorizationToken
+                  - ecr:DescribeRepositories
+                  - ecs:DescribeTaskDefinition
+                  - ecs:ListClusters
+                  - logs:DescribeLogGroups
+                  - servicequotas:GetServiceQuota
+                Resource: '*'
+              - Sid: CreateTaggedNetwork
+                Effect: Allow
+                Action:
+                  - ec2:CreateVpc
+                  - ec2:CreateSubnet
+                  - ec2:CreateRouteTable
+                  - ec2:CreateInternetGateway
+                  - ec2:CreateSecurityGroup
+                  - ec2:CreateLaunchTemplate
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:RequestTag/Project: mara-lab}
+              - Sid: UseLabVpc
+                Effect: Allow
+                Action: [ec2:CreateSecurityGroup, ec2:CreateRouteTable, ec2:CreateSubnet]
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:vpc/*'
+                Condition:
+                  StringEquals: {aws:ResourceTag/Project: mara-lab}
+              - Sid: TagOnCreate
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: [CreateVpc, CreateSubnet, CreateRouteTable, CreateInternetGateway, CreateSecurityGroup, CreateLaunchTemplate, RunInstances]
+              - Sid: ManageTaggedInfrastructure
+                Effect: Allow
+                Action:
+                  - ec2:ModifyVpcAttribute
+                  - ec2:ModifySubnetAttribute
+                  - ec2:CreateRoute
+                  - ec2:ReplaceRoute
+                  - ec2:DeleteRoute
+                  - ec2:AssociateRouteTable
+                  - ec2:DisassociateRouteTable
+                  - ec2:ReplaceRouteTableAssociation
+                  - ec2:AttachInternetGateway
+                  - ec2:DetachInternetGateway
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:CreateLaunchTemplateVersion
+                  - ec2:DeleteLaunchTemplate
+                  - ec2:DeleteSecurityGroup
+                  - ec2:DeleteRouteTable
+                  - ec2:DeleteInternetGateway
+                  - ec2:DeleteSubnet
+                  - ec2:DeleteVpc
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:ResourceTag/Project: mara-lab}
+              - Sid: LaunchLabWorkers
+                Effect: Allow
+                Action: ec2:RunInstances
+                Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
+                Condition:
+                  StringEquals:
+                    ec2:InstanceType: m6i.xlarge
+                    aws:RequestTag/Project: mara-lab
+                  ForAnyValue:StringEquals:
+                    aws:CalledVia: cloudformation.amazonaws.com
+              - Sid: WorkerLaunchInputs
+                Effect: Allow
+                Action: ec2:RunInstances
+                Resource:
+                  - !Sub 'arn:aws:ec2:${AWS::Region}::image/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:launch-template/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:subnet/*'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:volume/*'
+              - Sid: StartLabCluster
+                Effect: Allow
+                Action: eks:CreateCluster
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:RequestTag/Project: mara-lab}
+              - Sid: ManageLabEks
+                Effect: Allow
+                Action:
+                  - eks:DescribeCluster
+                  - eks:DeleteCluster
+                  - eks:DescribeUpdate
+                  - eks:ListUpdates
+                  - eks:UpdateClusterConfig
+                  - eks:CreateNodegroup
+                  - eks:UpdateNodegroupConfig
+                  - eks:UpdateNodegroupVersion
+                  - eks:DescribeNodegroup
+                  - eks:DeleteNodegroup
+                  - eks:CreateAddon
+                  - eks:UpdateAddon
+                  - eks:DescribeAddon
+                  - eks:DeleteAddon
+                  - eks:CreatePodIdentityAssociation
+                  - eks:DescribePodIdentityAssociation
+                  - eks:UpdatePodIdentityAssociation
+                  - eks:DeletePodIdentityAssociation
+                  - eks:TagResource
+                  - eks:UntagResource
+                  - eks:ListTagsForResource
+                Resource:
+                  - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab'
+                  - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:nodegroup/mara-lab/*'
+                  - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:addon/mara-lab/*'
+                  - !Sub 'arn:aws:eks:${AWS::Region}:${AWS::AccountId}:podidentityassociation/mara-lab/*'
+              - Sid: PrivateImages
+                Effect: Allow
+                Action:
+                  - ecr:CreateRepository
+                  - ecr:DeleteRepository
+                  - ecr:ListTagsForResource
+                  - ecr:TagResource
+                  - ecr:UntagResource
+                  - ecr:GetRepositoryPolicy
+                  - ecr:GetLifecyclePolicy
+                  - ecr:DescribeImages
+                  - ecr:ListImages
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:BatchDeleteImage
+                Resource: !Sub 'arn:aws:ecr:${AWS::Region}:${AWS::AccountId}:repository/mara-lab/*'
+              - Sid: CheckResources
+                Effect: Allow
+                Action:
+                  - ecs:CreateCluster
+                  - ecs:DeleteCluster
+                  - ecs:DescribeClusters
+                  - ecs:RegisterTaskDefinition
+                  - ecs:ListTagsForResource
+                  - ecs:TagResource
+                  - ecs:UntagResource
+                  - ecs:DescribeTasks
+                  - ecs:StopTask
+                Resource:
+                  - !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab'
+                  - !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/mara-lab-check:*'
+                  - !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/mara-lab/*'
+              - Sid: RunReleaseCheck
+                Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/mara-lab-check:*'
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab'
+              - Sid: RemoveTaskDefinitionViaStack
+                Effect: Allow
+                Action: ecs:DeregisterTaskDefinition
+                Resource: '*'
+                Condition:
+                  ForAnyValue:StringEquals:
+                    aws:CalledVia: cloudformation.amazonaws.com
+              - Sid: CheckLogs
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:ListTagsForResource, logs:TagResource, logs:DescribeLogStreams, logs:GetLogEvents, logs:FilterLogEvents]
+                Resource:
+                  - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/mara-lab/check'
+                  - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/mara-lab/check:*'
+Outputs:
+  DeployerArn:
+    Value: !GetAtt Deployer.Arn
+  ClusterRoleArn:
+    Value: !GetAtt ClusterRole.Arn
+    Export: {Name: MaraLabClusterRoleArn}
+  NodeRoleArn:
+    Value: !GetAtt NodeRole.Arn
+    Export: {Name: MaraLabNodeRoleArn}
+  StorageRoleArn:
+    Value: !GetAtt StorageRole.Arn
+    Export: {Name: MaraLabStorageRoleArn}
+  GatewayRoleArn:
+    Value: !GetAtt GatewayRole.Arn
+    Export: {Name: MaraLabGatewayRoleArn}
+  AutoscalerRoleArn:
+    Value: !GetAtt AutoscalerRole.Arn
+    Export: {Name: MaraLabAutoscalerRoleArn}
+  ExecutionRoleArn:
+    Value: !GetAtt ExecutionRole.Arn
+    Export: {Name: MaraLabExecutionRoleArn}

@@ -2,11 +2,35 @@
 
 [lab.yaml](lab.yaml) provisions the infrastructure only. The EC2 machines are the EKS workers. The ECS cluster stays idle until a standalone Fargate task starts. Use the [EKS chart](../eks/) and [ECS task](../ecs/) separately.
 
-## Before creating anything
+## One-time access setup
+
+The [preflight policy](MaraLabPreflight.json) only allows inspection. The default CLI user can keep it. A trusted administrator must review and create [access.yaml](access.yaml) separately. This IAM-only stack creates seven persistent roles. It does not create a cluster, launch an instance or modify the user's policies. Use an administrative session with MFA. Keep root credentials and MFA codes out of the terminal history and chat.
+
+1. In the intended account open [CloudFormation in Singapore](https://ap-southeast-1.console.aws.amazon.com/cloudformation/home?region=ap-southeast-1#/stacks/create/template). Choose **Create stack → With new resources → Choose an existing template → Upload a template file**. Select `deploy/aws/access.yaml` only.
+2. Name the stack `mara-access`. Leave the optional CloudFormation execution role unset. Review the seven named roles, acknowledge the named IAM resources and submit if approved. Wait for `CREATE_COMPLETE`. The [AWS upload flow](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/cfn-using-console-create-stack-template.html) stores the template in S3.
+3. Confirm that the **IAM user admin** has its own MFA device usable with the CLI. A root user MFA device does not satisfy this role's trust condition. Use the IAM user's security credentials page to find its device ARN. No root access keys are needed.
+4. Use a fresh local CLI profile name. The following Bash commands use the existing default source credentials and store only profile settings. Replace the example MFA ARN with the device ARN for that IAM user. Enter the temporary MFA code only into the AWS CLI prompt when requested.
+
+```sh
+ACCOUNT=$(aws sts get-caller-identity --profile default --query Account --output text)
+aws configure set role_arn "arn:aws:iam::${ACCOUNT}:role/MaraLabDeployer" --profile mara-lab
+aws configure set source_profile default --profile mara-lab
+aws configure set mfa_serial "arn:aws:iam::${ACCOUNT}:mfa/REPLACE_WITH_DEVICE_NAME" --profile mara-lab
+aws configure set region ap-southeast-1 --profile mara-lab
+aws configure set duration_seconds 3600 --profile mara-lab
+export AWS_PROFILE=mara-lab
+aws sts get-caller-identity --query Arn --output text
+```
+
+Expect `assumed-role/MaraLabDeployer/` in the result. Use the same profile for CloudFormation, EKS, ECR, Helm and teardown. A session lasts at most one hour. Renew before cleanup. The one-hour session does not terminate infrastructure or delete the roles. [AWS CLI role profiles](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html).
+
+**Authority and limits.** The deployment role operates in Singapore on the two named stacks `mara-lab` and `mara-lab-check`. It can create billable resources. It can manage network resources tagged `Project=mara-lab`, including any pre-existing ones with that tag. Reserve the tag and the `mara-lab` name prefix for this sandbox. The worker launch check requires a CloudFormation call chain, the lab tag and `m6i.xlarge`. An ordinary untagged CLI launch should still be denied. The role passes only the six pre-created service roles to listed services and can create service-linked roles for EKS, its node groups, Auto Scaling and ECS. It cannot create arbitrary IAM roles, edit IAM policies or grant itself permissions. The CloudFormation role setup is separate from Atlas administration.
+
+## Before creating compute
 
 - Compare the AWS console account and role with the CLI output below. Use a dedicated sandbox with a verified budget alert, an agreed end time and permission to create **and remove** the stack. Budget alerts can lag. There is no automatic shutdown.
 - Check two available zones with `m6i.xlarge` capacity and at least 12 free Standard On-Demand vCPUs in `ap-southeast-1` (16 for four nodes). Allow extra capacity for maintenance. Verify [EKS standard support](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html) for 1.35 and compatible add-ons.
-- The deploying principal needs CloudFormation, VPC, EC2, EKS, ECR, ECS and IAM permissions, including role creation, passing roles and service-linked role creation if needed. The EKS creator receives admin access. Deploy directly as the intended operator or arrange an EKS access entry for that operator if using a separate CloudFormation execution role.
+- Check the access stack is in place. The EKS cluster grants Kubernetes administrator access to its creator. Create the lab as MaraLabDeployer without a separate CloudFormation execution role.
 - Confirm both inference profiles are available to the account, the provider access requirements are met and organizational policies allow [global inference](https://docs.aws.amazon.com/bedrock/latest/userguide/global-cross-region-inference.html). Requests originate in Singapore and may be processed worldwide. Use synthetic data and approved private images only.
 
 Run from the repository root. The following commands inspect identity, supported versions and the template without provisioning resources.
@@ -34,11 +58,11 @@ The [EBS CSI driver](https://docs.aws.amazon.com/eks/latest/userguide/ebs-csi.ht
 
 ## Create and verify
 
-**The following deployment starts billing.** Use a fresh stack name and set `OPERATOR_CIDR` to your actual public IPv4 address followed by `/32`. Use the same account, region and shell for teardown.
+**The following deployment starts billing.** Use the reserved stack name `mara-lab` in a fresh sandbox and set `OPERATOR_CIDR` to your actual public IPv4 address followed by `/32`. Use the same account, region and shell for teardown.
 
 ```sh
 export STACK=mara-lab
-aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --capabilities CAPABILITY_IAM --parameter-overrides OperatorCidr="${OPERATOR_CIDR:?Set the operator IPv4 /32}"
+aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --parameter-overrides OperatorCidr="${OPERATOR_CIDR:?Set the operator IPv4 /32}"
 aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output table
 ```
 
@@ -59,7 +83,7 @@ Expect three Ready workers and metrics after the first collection interval. Afte
 [EKS requires all three scaling fields at creation](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-eks-nodegroup-scalingconfig.html). After creating the group once, remove the initial desired size with the following stack update. Keep `BootstrapWorkers=no` on subsequent updates so [Cluster Autoscaler](https://docs.aws.amazon.com/eks/latest/best-practices/cas.html) owns capacity. A replacement group requires repeating the bootstrap sequence.
 
 ```sh
-aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --capabilities CAPABILITY_IAM --parameter-overrides BootstrapWorkers=no OperatorCidr="${OPERATOR_CIDR:?Set the operator IPv4 /32}"
+aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --parameter-overrides BootstrapWorkers=no OperatorCidr="${OPERATOR_CIDR:?Set the operator IPv4 /32}"
 GROUP=$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Outputs[?OutputKey==`NodegroupName`].OutputValue | [0]' --output text)
 ASG=$(aws eks describe-nodegroup --cluster-name "$STACK" --nodegroup-name "$GROUP" --query 'nodegroup.resources.autoScalingGroups[0].name' --output text)
 aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" --query 'AutoScalingGroups[0].Tags[].[Key,Value]' --output table
@@ -96,3 +120,5 @@ aws cloudformation wait stack-delete-complete --stack-name "$STACK"
 ```
 
 5. Check the recorded IDs in Singapore for leftover EC2 instances, EBS volumes, IPs, network interfaces, clusters, repositories and logs. Review costs again after billing data catches up.
+
+6. After both application stacks are gone, the trusted administrator can delete `mara-access` from the CloudFormation console to revoke future sessions and remove the seven lab roles. Check for the uploaded template in S3. Preserve shared AWS service-linked roles. Keep the existing preflight policy separate.

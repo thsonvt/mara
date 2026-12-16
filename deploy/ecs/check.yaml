@@ -3,7 +3,7 @@ Description: One-shot Fargate verification of the same MARA backend image used i
 Parameters:
   RepositoryName:
     Type: String
-    AllowedPattern: '[a-z0-9][a-z0-9._/-]*'
+    AllowedValues: [mara-lab/backend]
   ImageDigest:
     Type: String
     AllowedPattern: 'sha256:[a-f0-9]{64}'
@@ -11,41 +11,17 @@ Resources:
   Logs:
     Type: AWS::Logs::LogGroup
     Properties:
+      LogGroupName: /mara-lab/check
       RetentionInDays: 1
-  ExecutionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal: {Service: ecs-tasks.amazonaws.com}
-            Action: sts:AssumeRole
-            Condition:
-              StringEquals:
-                aws:SourceAccount: !Ref AWS::AccountId
-      Policies:
-        - PolicyName: ReadImageAndLog
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action: ecr:GetAuthorizationToken
-                Resource: '*'
-              - Effect: Allow
-                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
-                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${RepositoryName}'
-              - Effect: Allow
-                Action: [logs:CreateLogStream, logs:PutLogEvents]
-                Resource: !GetAtt Logs.Arn
   Check:
     Type: AWS::ECS::TaskDefinition
     Properties:
+      Family: mara-lab-check
       Cpu: '512'
       Memory: '2048'
       NetworkMode: awsvpc
       RequiresCompatibilities: [FARGATE]
-      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      ExecutionRoleArn: !ImportValue MaraLabExecutionRoleArn
       ContainerDefinitions:
         - Name: check
           Essential: true

@@ -101,7 +101,7 @@ docker run --rm --network none -v "$PWD/deploy/eks:/check:ro" --entrypoint /bin/
 
 ## After the base stack is approved and ready
 
-Use the [base stack instructions](aws/README.md) to configure the intended region, stack and dedicated kubeconfig. Confirm the context is the new EKS cluster, not another cloud or the default desktop cluster. Run from the repo root. For a new release use a unique tag. Copy only committed application files and the selected model into build contexts.
+Complete [IAM bootstrap](aws/README.md#one-time-access-setup) first. Use the [base stack instructions](aws/README.md) to configure the intended region, stack and dedicated kubeconfig. Confirm the context is the new EKS cluster, not another cloud or the default desktop cluster. Run from the repo root. For a new release use a unique tag. Copy only committed application files and the selected model into build contexts.
 
 ```sh
 set -eu
@@ -137,7 +137,7 @@ QWEN_DIGEST=$(digest "$QWEN")
 This stack registers a Fargate task. Starting it runs the backend regression suite with no application AWS role, public listener or inference calls. Verify the task exit code and logs before continuing. Delete the task stack before deleting its infrastructure.
 
 ```sh
-aws cloudformation deploy --stack-name "$STACK-check" --template-file deploy/ecs/check.yaml --capabilities CAPABILITY_IAM --parameter-overrides RepositoryName="${BACKEND#*/}" ImageDigest="$BACKEND_DIGEST"
+aws cloudformation deploy --stack-name "$STACK-check" --template-file deploy/ecs/check.yaml --parameter-overrides RepositoryName="${BACKEND#*/}" ImageDigest="$BACKEND_DIGEST"
 TASK_DEF=$(aws cloudformation describe-stacks --stack-name "$STACK-check" --query "Stacks[0].Outputs[?OutputKey=='TaskDefinitionArn'].OutputValue | [0]" --output text)
 CLUSTER=$(stack_output EcsClusterName)
 TASK=$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$TASK_DEF" --launch-type FARGATE --network-configuration "awsvpcConfiguration={subnets=[$(stack_output SubnetIds)],securityGroups=[$(stack_output TaskSecurityGroupId)],assignPublicIp=ENABLED}" --query 'tasks[0].taskArn' --output text)
