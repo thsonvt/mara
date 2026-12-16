@@ -2,6 +2,7 @@ export interface ChatRequest {
   userId: string;
   message: string;
   sessionId?: string;
+  model?: string;
 }
 
 export interface ChatResponse {
@@ -53,12 +54,21 @@ export interface AgentCard {
   skills: AgentSkill[];
 }
 
+export async function getChatModels(): Promise<Record<string, string>> {
+  const res = await fetch("/api/chat/models", { cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load model choices.");
+  return res.json();
+}
+
 export async function sendChat(req: ChatRequest): Promise<ChatResponse> {
   const res = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(req),
   });
+  if (res.status === 400 || res.status === 409) {
+    throw new Error("This chat cannot use the selected model. Start a new chat.");
+  }
   if (!res.ok) throw new Error(`Chat failed: ${res.status}`);
   return res.json();
 }

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   sendChat,
+  getChatModels,
   getTrace,
   getAgents,
   getProfile,
@@ -71,6 +72,8 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [recommendedNames, setRecommendedNames] = useState<string[]>([]);
   const [input, setInput] = useState("");
+  const [models, setModels] = useState<Record<string, string>>({});
+  const [model, setModel] = useState("");
   const [selectedUser, setSelectedUser] = useState(USERS[0]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -107,6 +110,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     setMounted(true);
+    getChatModels().then(setModels).catch(() => setModels({}));
   }, []);
   useEffect(() => {
     getAgents()
@@ -148,6 +152,7 @@ export default function ChatPage() {
         userId: selectedUser.id,
         message: userMessage,
         sessionId: sessionId ?? undefined,
+        model: model || undefined,
       });
 
       setSessionId(response.sessionId);
@@ -180,8 +185,8 @@ export default function ChatPage() {
       ]);
       if (traceResult.status === "fulfilled") setTrace(traceResult.value);
       if (profileResult.status === "fulfilled") setProfile(profileResult.value);
-    } catch {
-      setErrorMsg("Backend unreachable — make sure the orchestrator service is running.");
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : "Could not reach the orchestrator.");
     } finally {
       setLoading(false);
       setActiveAgent(undefined);
@@ -197,6 +202,7 @@ export default function ChatPage() {
 
   function newSession() {
     setMessages([]);
+    setModel("");
     setRecommendedNames([]);
     setSessionId(null);
     setTrace(null);
@@ -220,6 +226,7 @@ export default function ChatPage() {
         })),
       );
       setSessionId(summary.sessionId);
+      setModel(typeof traceData.session.model === "string" ? traceData.session.model : "");
       setRecommendedNames(traceData.recommendedNames);
       setErrorMsg(null);
       setInput("");
@@ -250,7 +257,18 @@ export default function ChatPage() {
           <button onClick={() => openInspector("agents")}>Agents</button>
           <button className="close-advisor" aria-label="Close advisor" onClick={() => setChatOpen(false)}><Icon glyph="X"/></button>
         </div>
-        {/* Error banner */}
+        {(Object.keys(models).length > 0 || model) && <div className="advisor-model">
+          <label>Model
+            <select value={model} disabled={loading || !!sessionId} onChange={e => setModel(e.target.value)}>
+              <option value="">Qwen 3 4B · Local</option>
+              {Object.entries(models).map(([id, name]) =>
+                <option key={id} value={id}>{name} · AWS</option>)}
+              {model && !models[model] && <option value={model}>AWS unavailable</option>}
+            </select>
+          </label>
+          {model && <p>Bedrock global inference sends chat and tool data to AWS. Use sample data only.</p>}
+          {sessionId && <p>Start a new chat to switch models.</p>}
+        </div>}
         {errorMsg && (
           <div className="px-5 pt-3">
             <Banner variant="danger" onClose={() => setErrorMsg(null)}>
@@ -353,8 +371,8 @@ export default function ChatPage() {
         <div className="composer">
           <div>
             <input aria-label="Your message" ref={chatInput} value={input} onChange={e => setInput(e.target.value)}
-              onKeyDown={handleKeyDown} placeholder="Ask about outdoor gear…" disabled={loading} />
-            <button aria-label="Send" onClick={handleSend} disabled={loading || !input.trim()}><Icon glyph="ArrowRight" size={20}/></button>
+              onKeyDown={handleKeyDown} placeholder="Ask about outdoor gear…" disabled={loading || (!!model && !models[model])} />
+            <button aria-label="Send" onClick={handleSend} disabled={loading || !input.trim() || (!!model && !models[model])}><Icon glyph="ArrowRight" size={20}/></button>
           </div>
           {sessionId && <button className="trace-link" onClick={() => openInspector("trace")}>
             {traceCount} tool calls · View trace · {sessionId.slice(0,8)}
@@ -401,7 +419,7 @@ export default function ChatPage() {
                 <div className="p-4 pt-3">
                   <WhyMongoDBBanner title="🍃 Why MongoDB for Agentic AI">
                     {process.env.NEXT_PUBLIC_MARA_LOCAL === "1"
-                      ? "Google ADK · A2A · llama.cpp · MongoDB Local · Text search"
+                      ? `Google ADK · A2A · ${model ? "Amazon Bedrock" : "llama.cpp"} · MongoDB Local · Text search`
                       : "Google ADK · A2A · MongoDB Atlas · Voyage AI"}
                   </WhyMongoDBBanner>
                   <Description

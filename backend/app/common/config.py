@@ -26,6 +26,8 @@ LLM_BASE_URL: str = os.environ.get("LLM_BASE_URL", "")
 # (e.g. "openai/gpt-4o"), build_model uses it verbatim; otherwise it is treated
 # as an Anthropic model.
 LLM_MODEL: str = os.environ.get("LLM_MODEL", "claude-sonnet-4-5")
+BEDROCK_ENABLED = os.environ.get("MARA_BEDROCK") == "1"
+BEDROCK_MODELS = {"mara-nova": "Nova 2 Lite", "mara-haiku": "Claude Haiku 4.5"}
 
 # --- Retrieval models (Voyage 4 asymmetric embedding + native reranking) ---
 # Documents are embedded once with the flagship model; on-the-run queries use a

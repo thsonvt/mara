@@ -20,15 +20,19 @@ import re
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 import anyio
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from google.adk.agents.remote_a2a_agent import AGENT_CARD_WELL_KNOWN_PATH, RemoteA2aAgent
+from google.adk.agents.remote_a2a_agent import (
+    AGENT_CARD_WELL_KNOWN_PATH,
+    RemoteA2aAgent,
+)
 from google.adk.runners import Runner
 from google.genai import types
 from pydantic import BaseModel, Field
+from pymongo import DESCENDING
 
 from ..common import config, context, mongo
 from ..common.a2a import make_session_forwarding_client
@@ -73,8 +77,8 @@ async def _run_planner(input_text: str, user_id: str, session_id: str) -> str:
     generic reply while the caller's except block (and therefore
     ``fail_agent_state``) never runs.
     """
-    final: Optional[str] = None
-    last_error: Optional[str] = None
+    final: str | None = None
+    last_error: str | None = None
     async for event in _runner.run_async(
         user_id=user_id,
         session_id=session_id,
@@ -99,7 +103,8 @@ async def _run_planner(input_text: str, user_id: str, session_id: str) -> str:
 class ChatRequest(BaseModel):
     userId: str = Field(..., max_length=50, pattern=r"^[a-zA-Z0-9_-]+$")
     message: str = Field(..., min_length=1, max_length=2000)
-    sessionId: Optional[str] = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
+    sessionId: str | None = Field(default=None, pattern=r"^[0-9a-fA-F-]{36}$")
+    model: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -110,7 +115,7 @@ class ChatResponse(BaseModel):
 
 
 # --- helpers ---------------------------------------------------------------
-def _clean(doc: Optional[dict]) -> dict:
+def _clean(doc: dict | None) -> dict:
     if not doc:
         return {}
     out = dict(doc)
@@ -139,9 +144,18 @@ app.add_middleware(
 )
 
 
-def _begin_chat(session_id: str, user_id: str, message: str) -> None:
-    mongo.init_session(session_id, user_id)
-    mongo.append_message(session_id, "user", message)
+@app.get("/api/chat/models")
+def chat_models() -> dict[str, str]:
+    return config.BEDROCK_MODELS if config.BEDROCK_ENABLED else {}
+
+
+def _begin_chat(session_id: str, req: ChatRequest) -> None:
+    if req.model is not None and req.model not in chat_models():
+        raise HTTPException(400, "This model is unavailable. Start a new chat.")
+    session = mongo.init_session(session_id, req.userId, req.model)
+    if session["user_id"] != req.userId or session.get("model") != req.model:
+        raise HTTPException(409, "Start a new chat to change shopper or model.")
+    mongo.append_message(session_id, "user", req.message)
     mongo.create_agent_state(session_id, "product_advisor")
     mongo.update_step(session_id, "planning")
 
@@ -197,11 +211,12 @@ async def chat(req: ChatRequest) -> ChatResponse:
 
     # The synchronous PyMongo bookkeeping runs in a worker thread so it never
     # blocks the asyncio event loop that drives the (awaited) A2A calls.
-    await anyio.to_thread.run_sync(_begin_chat, session_id, req.userId, req.message)
+    await anyio.to_thread.run_sync(_begin_chat, session_id, req)
 
     # Stamp the session id so the A2A client forwards it downstream (X-Session-Id),
     # letting the specialist tools correlate their tool_invocations to this session.
     token = context.set_session_id(session_id)
+    model_token = context.model_override.set(req.model)
     failed = False
     try:
         await anyio.to_thread.run_sync(mongo.update_step, session_id, "executing")
@@ -212,6 +227,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
         reply = "I'm sorry, I encountered an issue while processing your request. Please try again."
         failed = True
     finally:
+        context.model_override.reset(model_token)
         context.reset_session_id(token)
 
     return await anyio.to_thread.run_sync(_finish_chat, session_id, reply, failed)
@@ -256,7 +272,7 @@ def get_trace(session_id: str) -> dict:
     }
 
 
-async def _fetch_card(base_url: str) -> Optional[dict]:
+async def _fetch_card(base_url: str) -> dict | None:
     try:
         resp = await _httpx_client.get(f"{base_url}{AGENT_CARD_WELL_KNOWN_PATH}", timeout=5.0)
         resp.raise_for_status()
@@ -344,7 +360,7 @@ def list_sessions(user_id: str) -> list[dict]:
     cursor = (
         mongo.col(mongo.SESSIONS)
         .find({"user_id": user_id})
-        .sort("updated_at", mongo.DESCENDING)
+        .sort("updated_at", DESCENDING)
         .limit(20)
     )
     for doc in cursor:

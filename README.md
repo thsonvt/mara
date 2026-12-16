@@ -6,6 +6,8 @@ This local MARA project builds on [MongoDB Industry Solutions’ original retail
 
 Start with the [local Mac guide](LOCAL.md), [architecture](docs/ARCHITECTURE.md) and [decision records](docs/adr/README.md). This version runs Qwen through LiteLLM with Atlas Local text search. The upstream hosted configuration below describes another runtime. The inherited Drone and Helm files target the original infrastructure.
 
+**Phase 1** · [Enable Amazon Bedrock for new chats](LOCAL.md#phase-1--amazon-bedrock). Choose Nova 2 Lite or Claude Haiku 4.5 while keeping the application and its databases on the Mac. New chats default to Qwen.
+
 A retail product advisor multi-agent system demonstrating:
 
 - **Google ADK** agent patterns (a Planner orchestrating specialist sub-agents)

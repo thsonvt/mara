@@ -1,0 +1,22 @@
+# Optional third Compose file. Only the gateway gets the short-lived Bedrock token.
+services:
+  litellm:
+    secrets: [bedrock_token]
+    command:
+      - sh
+      - -ec
+      - |
+        AWS_BEARER_TOKEN_BEDROCK=$$(cat /run/secrets/bedrock_token)
+        test -n "$$AWS_BEARER_TOKEN_BEDROCK"
+        export AWS_BEARER_TOKEN_BEDROCK
+        exec /app/docker-entrypoint.sh --config /app/mara.yaml --port 4000
+  orchestrator: &hybrid
+    environment:
+      MARA_BEDROCK: "1"
+  planner-agent-service: *hybrid
+  product-agent-service: *hybrid
+  profile-agent-service: *hybrid
+
+secrets:
+  bedrock_token:
+    environment: AWS_BEARER_TOKEN_BEDROCK

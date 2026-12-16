@@ -11,20 +11,21 @@ tasks ADK uses, so the value set at request-entry is visible inside the tool cal
 from __future__ import annotations
 
 from contextvars import ContextVar, Token
-from typing import Optional
 
 # HTTP header used to carry the originating session id across A2A hops.
 SESSION_HEADER = "X-Session-Id"
+MODEL_HEADER = "X-Mara-Model"
+model_override: ContextVar[str | None] = ContextVar("model_override", default=None)
 
-_session_id: ContextVar[Optional[str]] = ContextVar("session_id", default=None)
+_session_id: ContextVar[str | None] = ContextVar("session_id", default=None)
 
 
-def set_session_id(session_id: Optional[str]) -> Token:
+def set_session_id(session_id: str | None) -> Token:
     """Set the current session id, returning a token for reset_session_id()."""
     return _session_id.set(session_id)
 
 
-def get_session_id() -> Optional[str]:
+def get_session_id() -> str | None:
     return _session_id.get()
 
 

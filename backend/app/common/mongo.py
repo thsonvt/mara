@@ -10,10 +10,10 @@ them to a worker thread rather than blocking the event loop.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime
+from typing import Any
 
-from pymongo import ASCENDING, DESCENDING, MongoClient
+from pymongo import ASCENDING, MongoClient
 
 from . import config
 
@@ -28,7 +28,7 @@ TOOL_INVOCATIONS = "tool_invocations"
 VECTOR_INDEX_NAME = "product_vector_index"
 SEARCH_INDEX_NAME = "product_text_index"
 
-_client: Optional[MongoClient] = None
+_client: MongoClient | None = None
 
 
 def get_client() -> MongoClient:
@@ -47,22 +47,24 @@ def col(name: str):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # --- sessions (was SessionRepository) ---
-def init_session(session_id: str, user_id: str) -> None:
+def init_session(session_id: str, user_id: str, model: str | None = None) -> dict:
     sessions = col(SESSIONS)
-    if sessions.find_one({"session_id": session_id}) is None:
-        sessions.insert_one(
-            {
-                "session_id": session_id,
-                "user_id": user_id,
-                "messages": [],
-                "created_at": _now(),
-                "updated_at": _now(),
-            }
-        )
+    session = sessions.find_one({"session_id": session_id}, {"user_id": 1, "model": 1})
+    if session is None:
+        session = {
+            "session_id": session_id,
+            "user_id": user_id,
+            "model": model,
+            "messages": [],
+            "created_at": _now(),
+            "updated_at": _now(),
+        }
+        sessions.insert_one(session)
+    return session
 
 
 def append_message(session_id: str, role: str, content: str) -> None:
@@ -75,7 +77,7 @@ def append_message(session_id: str, role: str, content: str) -> None:
     )
 
 
-def find_session(session_id: str) -> Optional[dict]:
+def find_session(session_id: str) -> dict | None:
     return col(SESSIONS).find_one({"session_id": session_id})
 
 
@@ -131,7 +133,7 @@ def fail_agent_state(session_id: str, error_message: str) -> None:
     )
 
 
-def find_agent_state(session_id: str) -> Optional[dict]:
+def find_agent_state(session_id: str) -> dict | None:
     return col(AGENT_STATE).find_one({"session_id": session_id})
 
 
@@ -143,7 +145,7 @@ def log_tool_invocation(
     input_json: str,
     output: str,
     latency_ms: int,
-    error: Optional[str] = None,
+    error: str | None = None,
 ) -> None:
     doc = {
         "session_id": session_id,

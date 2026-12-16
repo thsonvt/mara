@@ -19,6 +19,9 @@ class GatewayClient(LiteLLMClient):
     """Correlate proxy logs with the current MARA chat across A2A calls."""
 
     async def acompletion(self, **kwargs):
+        model = context.model_override.get()
+        if model:
+            kwargs["model"] = f"openai/{model}"
         session_id = context.get_session_id()
         if session_id:
             kwargs.setdefault("extra_body", {})["litellm_session_id"] = session_id

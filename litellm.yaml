@@ -8,6 +8,20 @@ model_list:
     model_info:
       input_cost_per_token: 0
       output_cost_per_token: 0
+  - model_name: mara-nova
+    litellm_params:
+      model: bedrock/converse/global.amazon.nova-2-lite-v1:0
+      aws_region_name: ap-southeast-1
+      temperature: 0
+      max_tokens: 1024
+      num_retries: 0
+  - model_name: mara-haiku
+    litellm_params:
+      model: bedrock/converse/global.anthropic.claude-haiku-4-5-20251001-v1:0
+      aws_region_name: ap-southeast-1
+      temperature: 0
+      max_tokens: 1024
+      num_retries: 0
 
 general_settings:
   store_prompts_in_spend_logs: true

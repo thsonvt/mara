@@ -16,6 +16,9 @@ async def _inject_session_header(request: httpx.Request) -> None:
     session_id = context.get_session_id()
     if session_id:
         request.headers[context.SESSION_HEADER] = session_id
+    model = context.model_override.get()
+    if model:
+        request.headers[context.MODEL_HEADER] = model
 
 
 def make_session_forwarding_client(timeout: float = 600.0) -> httpx.AsyncClient:
