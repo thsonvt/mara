@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS quota (
+  bucket TEXT PRIMARY KEY,
+  day TEXT NOT NULL,
+  calls INTEGER NOT NULL
+);

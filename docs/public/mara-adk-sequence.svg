@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="606" viewBox="0 0 800 606" role="img" aria-labelledby="title desc">
+<title id="title">One shopping request in Google ADK</title>
+<desc id="desc">FastAPI asks Planner to coordinate. Profile returns preferences to Planner, then Product returns catalog matches to Planner. Planner sends the shortlist back to FastAPI.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+<path d="M0 0 L10 5 L0 10 Z" fill="#548a80"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="800" height="606" fill="#fff" rx="0"/>
+<rect x="0" y="0" width="800" height="100" fill="#0c3032" rx="0"/>
+<text x="26" y="30" text-anchor="start" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">PLANTIS     /     GOOGLE ADK</text>
+<text x="774" y="30" text-anchor="end" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">REFERENCE DESIGN</text>
+<text x="26" y="77" text-anchor="start" fill="#fff" font-family="Georgia,serif" font-size="33" font-weight="400">How the planner builds a shortlist</text>
+<rect x="11" y="125" width="184" height="58" fill="#e2f5ee" rx="8"/>
+<text x="103" y="162" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="22" font-weight="700">FastAPI</text>
+<path d="M103 183 V540" stroke="#9ab6b2" stroke-width="2" stroke-dasharray="5 6"/>
+<rect x="209" y="125" width="184" height="58" fill="#006b59" rx="8"/>
+<text x="301" y="162" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="22" font-weight="700">Planner Agent</text>
+<path d="M301 183 V540" stroke="#9ab6b2" stroke-width="2" stroke-dasharray="5 6"/>
+<rect x="407" y="125" width="184" height="58" fill="#e2f5ee" rx="8"/>
+<text x="499" y="162" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="22" font-weight="700">Profile Agent</text>
+<path d="M499 183 V540" stroke="#9ab6b2" stroke-width="2" stroke-dasharray="5 6"/>
+<rect x="605" y="125" width="184" height="58" fill="#e2f5ee" rx="8"/>
+<text x="697" y="162" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="22" font-weight="700">Product Agent</text>
+<path d="M697 183 V540" stroke="#9ab6b2" stroke-width="2" stroke-dasharray="5 6"/>
+<rect x="107" y="204" width="190" height="25" fill="#fff" rx="0"/>
+<text x="202" y="222" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="700">Shopper request</text>
+<path d="M103 232 H301" stroke="#548a80" stroke-width="2.7"  marker-end="url(#arrow)"/>
+<rect x="305" y="262" width="190" height="25" fill="#fff" rx="0"/>
+<text x="400" y="280" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="700">Get preferences</text>
+<path d="M301 290 H499" stroke="#548a80" stroke-width="2.7"  marker-end="url(#arrow)"/>
+<rect x="305" y="320" width="190" height="25" fill="#fff" rx="0"/>
+<text x="400" y="338" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="20" font-weight="400">Shopper context</text>
+<path d="M499 348 H301" stroke="#548a80" stroke-width="2.7" stroke-dasharray="8 5" marker-end="url(#arrow)"/>
+<rect x="305" y="378" width="388" height="25" fill="#fff" rx="0"/>
+<text x="499" y="396" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="700">Find jackets in the catalog</text>
+<path d="M301 406 H697" stroke="#548a80" stroke-width="2.7"  marker-end="url(#arrow)"/>
+<rect x="305" y="436" width="388" height="25" fill="#fff" rx="0"/>
+<text x="499" y="454" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="20" font-weight="400">Matches and product details</text>
+<path d="M697 464 H301" stroke="#548a80" stroke-width="2.7" stroke-dasharray="8 5" marker-end="url(#arrow)"/>
+<rect x="107" y="494" width="190" height="25" fill="#fff" rx="0"/>
+<text x="202" y="512" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="20" font-weight="400">Shortlist</text>
+<path d="M301 522 H103" stroke="#548a80" stroke-width="2.7" stroke-dasharray="8 5" marker-end="url(#arrow)"/>
+<rect x="14" y="548" width="772" height="47" fill="#f1f6f4" rx="8"/>
+<path d="M75 572 H136" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<text x="151" y="579" text-anchor="start" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="400">Request</text>
+<path d="M306 572 H367" fill="none" stroke="#548a80" stroke-dasharray="8 5" stroke-width="2.6" marker-end="url(#arrow)"/>
+<text x="382" y="579" text-anchor="start" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="400">Result</text>
+<text x="734" y="579" text-anchor="end" fill="#006b59" font-family="Arial,sans-serif" font-size="18" font-weight="700">Read top to bottom</text>
+</svg>

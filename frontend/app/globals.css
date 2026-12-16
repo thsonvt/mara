@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+/* This app is a light-themed UI (white surfaces, dark text). We intentionally
+   do NOT follow prefers-color-scheme: dark — doing so only flips the inherited
+   text color to near-white and makes controls that rely on inherited color
+   (suggestion buttons, the chat input) invisible on their white backgrounds. */
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}

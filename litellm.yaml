@@ -1,0 +1,13 @@
+model_list:
+  - model_name: mara-qwen
+    litellm_params:
+      model: openai/qwen3-4b-local
+      api_base: http://host.docker.internal:18383/v1
+      api_key: local-placeholder
+      temperature: 0
+    model_info:
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+general_settings:
+  store_prompts_in_spend_logs: true

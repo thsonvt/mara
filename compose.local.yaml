@@ -1,0 +1,84 @@
+x-agent: &agent
+  image: mara-backend:local
+  env_file: !override [./local.env]
+  ports: !reset []
+  depends_on:
+    litellm:
+      condition: service_healthy
+    mongo:
+      condition: service_healthy
+services:
+  gateway-db:
+    image: postgres:16
+    ports: ["127.0.0.1:15432:5432"]
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_DB: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing .env}
+    volumes:
+      - gateway-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "litellm"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  litellm:
+    image: docker.litellm.ai/berriai/litellm@sha256:64fa7b0363586fbf7bb4498d602cc41fe1b9419d2dda0851a3ff269ff11a3dbb
+    command: ["--config", "/app/mara.yaml", "--port", "4000"]
+    ports: ["127.0.0.1:4000:4000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+    volumes:
+      - ./litellm.yaml:/app/mara.yaml:ro
+    environment:
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@gateway-db:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?missing .env}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY:?missing .env}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      PROXY_BASE_URL: ${PROXY_BASE_URL}
+      UI_USERNAME: admin
+      UI_PASSWORD: ${UI_PASSWORD:?missing .env}
+      STORE_MODEL_IN_DB: "True"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+    depends_on:
+      gateway-db:
+        condition: service_healthy
+  mongo:
+    image: mongodb/mongodb-atlas-local:8.3.3
+    hostname: mongo
+    ports: ["127.0.0.1:27017:27017"]
+    volumes:
+      - data:/data/db
+      - config:/data/configdb
+      - search:/data/mongot
+  profile-agent-service:
+    <<: *agent
+    environment:
+      LLM_API_KEY: ${MARA_PROFILE_KEY:?missing gateway key}
+  product-agent-service:
+    <<: *agent
+    environment:
+      LLM_API_KEY: ${MARA_PRODUCT_KEY:?missing gateway key}
+  planner-agent-service:
+    <<: *agent
+    environment:
+      LLM_API_KEY: ${MARA_PLANNER_KEY:?missing gateway key}
+  orchestrator:
+    <<: *agent
+    volumes:
+      - ./helpers:/app/helpers:ro
+  frontend:
+    image: mara-frontend:local
+    build:
+      args:
+        NEXT_PUBLIC_MARA_LOCAL: "1"
+    ports: !override ["127.0.0.1:3100:3000"]
+volumes:
+  data:
+  config:
+  search:
+  gateway-data:

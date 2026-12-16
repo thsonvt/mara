@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trail Store · MARA retail advisor | Plantis</title>
+<meta name="description" content="Try a retail AI advisor with sample rain jackets. Compare sizes, budgets and trail features. A Plantis architecture demo.">
+<link rel="stylesheet" href="/mara/shop.css">
+<script type="module" src="/mara/store.js"></script>
+</head>
+<body class="store">
+<header class="store-header">
+  <nav class="shop-nav" aria-label="Store">
+    <button class="store-logo" id="home"><svg width="43" height="34" viewBox="0 0 44 34" fill="none" stroke="#ffbd55" stroke-linejoin="round" stroke-width="3.5" aria-hidden="true"><path d="M2 30 17 5l7 12 5-8 13 21H2Z"/><path d="m10 18 6 2 4-5m-3 15 8-14"/></svg>Trail Store</button>
+    <form role="search" id="search"><input id="query" type="search" placeholder="Search rain jackets by name, color or feature" aria-label="Search jackets"><button aria-label="Search"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg></button></form>
+    <a href="https://plantis.dev" class="plantis">Plantis ↗</a>
+    <button class="cart-link" id="cart"><svg width="36" height="32" viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M1 5h5l4 17h19l5-13M9 14h23"/><circle cx="13" cy="28" r="1.5"/><circle cx="27" cy="28" r="1.5"/></svg><b id="count">0</b>Cart</button>
+  </nav>
+  <nav class="shop-subnav" aria-label="Demo">
+    <button id="browse">☰ &nbsp; Rain jackets</button>
+    <button id="ask">✦ Ask the advisor</button>
+    <button id="reset">＋ New chat</button>
+    <button id="about" class="inspect-link">How it works</button>
+  </nav>
+</header>
+<div class="shop-body">
+  <main class="shop">
+    <div class="store-hero"><div>Outdoor gear <span> / </span> Outerwear</div><h1>Rain jackets</h1><p>Waterproof layers for days on the trail.</p></div>
+    <div class="catalog-bar">
+      <div class="shop-filters">
+        <button data-filter="all">All (6)</button><button data-filter="budget">Under $100</button>
+        <button data-filter="eco">Recycled</button><button data-filter="saved">Saved</button>
+      </div>
+      <select id="sort" aria-label="Sort jackets"><option>Featured</option><option>Top rated</option><option>Price: low to high</option><option>Price: high to low</option></select>
+    </div>
+    <div id="products" class="shop-grid"></div>
+    <p class="shop-note">Plantis retail demo · Illustrative products, AI images and sample ratings · USD · No checkout</p>
+  </main>
+  <aside class="advisor" aria-label="Trail Advisor">
+    <div class="advisor-top">✦ Trail Advisor <button id="clear">Clear chat</button><button aria-label="Close advisor" id="close" class="close-advisor">✕</button></div>
+    <div class="shopper-panel">
+      <div><label for="shopper">Shop as</label><select id="shopper"></select><button id="memory">Memory</button></div>
+      <p id="bio"></p>
+      <p id="preferences"></p>
+    </div>
+    <div class="thread" role="log" aria-label="Conversation">
+      <div class="chat-intro"><h2 id="greeting"></h2><p>Switch shoppers and ask the same question to compare their picks.</p>
+        <h3>Try asking</h3>
+        <button class="suggestion">Recommend a waterproof jacket for my next hiking trip.</button>
+        <button class="suggestion" id="recall" hidden>What did you recommend last time?</button>
+        <button class="suggestion" id="teach">Remember I prefer lightweight jackets.</button>
+        <button class="suggestion">Find a waterproof jacket in size M under $160.</button>
+        <button class="suggestion">Which jacket is best for cycling at night?</button>
+        <button class="suggestion">Show recycled options under $140 for a steep hike.</button>
+      </div>
+      <div id="messages"></div>
+    </div>
+    <form class="composer" id="chat">
+      <div><input id="question" required maxlength="280" placeholder="Ask about rain jackets…" aria-label="Your question" autocomplete="off"><button aria-label="Send" id="send">↑</button></div>
+      <p>Demo memory stays in this browser. Questions and preferences go to Cloudflare. <button type="button" id="privacy">Learn more</button></p>
+    </form>
+  </aside>
+</div>
+<dialog class="shop-modal" aria-label="Store details"><button class="shop-close" aria-label="Close">✕</button><div id="content"></div></dialog>
+</body>
+</html>

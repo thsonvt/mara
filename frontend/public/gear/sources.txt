@@ -1,0 +1,46 @@
+MARA sample storefront | Rain jacket photography
+Downloaded for local demonstration. Product photographs belong to their respective owners. Rights for public or commercial reuse have not been verified. Colors and model years may vary from the sample catalog. Each entry includes its page and image URL.
+
+cielo.jpg
+https://chalkr.de/jacken/cotopaxi-cielo-rain-jacket-hardshelljacke.html
+https://chalkr.de/m/100021/120298/media/Cotopaxi/cotopaxi-cielo-rain-jacket-amber.jpg
+
+watertight.jpg
+https://vpo.ca/products/watertight-ii-jacket-mens
+https://cdn.shopify.com/s/files/1/0787/3708/0642/files/VPO_ColumbiaSportswear_Watertight_II_Jacket__Mens_dark_mountain_88.jpg?v=1770311125
+
+rainier.jpg
+https://www.mensjournal.com/shopping/rei-co-op-rainier-rain-jacket-sale
+https://www.mensjournal.com/.image/NDI6MDAwMDAwMDAxMjUwMTU1/rei-co-op-rainier-rain-jacket.jpg?profile=w1536&x=50&y=50
+
+torrentshell.jpg
+https://www.consortium.co.uk/patagonia-torrentshell-3l-jacket-current-blue-85240-cubl-146734.html
+https://www.consortium.co.uk/media/catalog/product/cache/1/image/040ec09b1e35df139433887a97daa66f/p/a/patagonia-torrentshell-3l-jacket-current-blue-85240-cubl_0000_cat_1_1.jpg
+
+precip.jpg
+https://modivo.pl/p/marmot-kurtka-przeciwdeszczowa-precip-eco-41500-zielony-regular-fit-0000300616017
+https://img.modivo.cloud/product%289/8/7/e/987e5d954079eb75fa0c5b78d82882baacd205ec_20_0889169585418.jpg%2Cjpg%29/marmot-kurtka-przeciwdeszczowa-precip-eco-41500-zielony-regular-fit-0000300616017.jpg
+
+venture.jpg
+https://anamall.ana.co.jp/shop/g/g0265-nf0a2vd3-584250/
+https://www.modern-blue.com/cabinet/img563/nf0a2vd355.jpg
+
+helium.jpg
+https://www.backcountry.com/outdoor-research-helium-jacket-mens
+https://www.backcountry.com/images/items/large/ODR/ODR0881/ALO_D6.jpg
+
+beta.jpg
+https://coef.nl/arc-teryx-beta-lt-jacket-blauw-00005716
+https://coef.nl/media/e9/74/fa/1667460423/arc-teryx-beta-lt-jacket-blauw-00005716-11667460422.jpg.jpg
+
+bonatti.jpg
+https://thetribeconcept.com/products/bonatti-salomon-wp-jacket-surf-the-web
+https://thetribeconcept.com/cdn/shop/files/bonatti-salomon-wp-jacket-surf-the-web_ae67b30b-bcbc-4529-8904-309b2fd05c27.jpg?crop=center&height=800&v=1770798486&width=800
+
+zeta.jpg
+https://www.boardparadise.com/shop-by-brand/arcteryx/activewear/arcteryx-zeta-sl-jacket-mens-yukon/
+https://cdn11.bigcommerce.com/s-brinfq1ux4/images/stencil/1280x1280/products/131389/265469/apiisesis__44455.1592420215.jpg?c=2
+
+Forest banner (../forest.jpg) by Alex Kulikov, Unsplash
+https://unsplash.com/photos/pine-forest-in-thick-mist-GvvhfzaiEHg
+https://images.unsplash.com/photo-1790000922028-006b5711c9a5?fit=crop&w=1900&h=380&q=85

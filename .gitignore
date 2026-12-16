@@ -1,0 +1,57 @@
+# Secrets — never commit real credentials
+.env
+.env.local
+.env.*.local
+**/.env
+**/.env.local
+**/.env.*.local
+*.env
+.env.*
+!.env.example
+.dev.vars*
+.envrc
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+credentials*.json
+service-account*.json
+secrets/
+*.tfstate*
+*.tfvars
+.terraform/
+.aws/
+.ssh/
+.kube/
+.docker/
+.omx/
+.wrangler/
+.ruff_cache/
+/output/
+/tmp/
+
+# Java build output
+backend/target/
+
+# Node
+frontend/node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+
+# Python
+helpers/__pycache__/
+helpers/*.pyc
+backend/venv/
+backend/.venv/
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# E2E testing
+e2e/

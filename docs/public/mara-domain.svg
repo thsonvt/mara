@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="504" viewBox="0 0 800 504" role="img" aria-labelledby="title desc">
+<title id="title">How four roles handle a gift request</title>
+<desc id="desc">App and Planner coordinate a shortlist. Profile supplies preferences and Product searches the catalog. The gift size applies to one search.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+<path d="M0 0 L10 5 L0 10 Z" fill="#548a80"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="800" height="504" fill="#fff" rx="0"/>
+<rect x="0" y="0" width="800" height="100" fill="#0c3032" rx="0"/>
+<text x="26" y="30" text-anchor="start" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">PLANTIS     /     AGENTIC COMMERCE</text>
+<text x="774" y="30" text-anchor="end" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">REFERENCE DESIGN</text>
+<text x="26" y="77" text-anchor="start" fill="#fff" font-family="Georgia,serif" font-size="33" font-weight="400">Who owns each decision?</text>
+<rect x="24" y="126" width="315" height="88" fill="#f1f6f4" rx="9"/>
+<text x="181.5" y="160" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="24" font-weight="700">App</text>
+<text x="181.5" y="191" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Show the shopper’s options</text>
+<rect x="461" y="126" width="315" height="88" fill="#e2f5ee" rx="9"/>
+<text x="618.5" y="160" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="24" font-weight="700">Planner</text>
+<text x="618.5" y="191" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Coordinate the specialists</text>
+<path d="M340 154 H457" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<path d="M460 190 H343" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<text x="400" y="144" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="16" font-weight="700">Request</text>
+<text x="400" y="181" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="16" font-weight="700">Shortlist</text>
+<path d="M619 214 V247 H204 V278" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<path d="M619 247 H596 V278" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<rect x="24" y="282" width="360" height="88" fill="#f1f6f4" rx="9"/>
+<text x="204" y="316" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="24" font-weight="700">Profile</text>
+<text x="204" y="347" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Read shopper preferences</text>
+<rect x="416" y="282" width="360" height="88" fill="#f1f6f4" rx="9"/>
+<text x="596" y="316" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="24" font-weight="700">Product</text>
+<text x="596" y="347" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Find matching jackets</text>
+<rect x="24" y="386" width="360" height="92" fill="#e2f5ee" rx="8"/>
+<rect x="416" y="386" width="360" height="92" fill="#e2f5ee" rx="8"/>
+<text x="204" y="422" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Keep the shopper’s</text>
+<text x="204" y="450" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">own size unchanged.</text>
+<text x="596" y="422" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Use size M for</text>
+<text x="596" y="450" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">this gift search.</text>
+</svg>

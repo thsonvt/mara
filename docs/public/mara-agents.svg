@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="486" viewBox="0 0 800 486" role="img" aria-labelledby="title desc">
+<title id="title">How a team reviews a recommendation</title>
+<desc id="desc">Application records describe the tool call, its result and the explanation. Gateway metadata describes model performance. A shared reference links them.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+<path d="M0 0 L10 5 L0 10 Z" fill="#548a80"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="800" height="486" fill="#fff" rx="0"/>
+<rect x="0" y="0" width="800" height="100" fill="#0c3032" rx="0"/>
+<text x="26" y="30" text-anchor="start" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">PLANTIS     /     TRACEABILITY</text>
+<text x="774" y="30" text-anchor="end" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">REFERENCE DESIGN</text>
+<text x="26" y="77" text-anchor="start" fill="#fff" font-family="Georgia,serif" font-size="33" font-weight="400">What evidence supports the answer?</text>
+<rect x="24" y="124" width="360" height="198" fill="#f1f6f4" rx="8"/>
+<rect x="416" y="124" width="360" height="198" fill="#e2f5ee" rx="8"/>
+<text x="204" y="163" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="24" font-weight="700">Application</text>
+<text x="596" y="163" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="24" font-weight="700">Cloudflare AI Gateway</text>
+<text x="204" y="204" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="700">Which tool ran?</text>
+<text x="204" y="246" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Filters and eligible products</text>
+<text x="204" y="281" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Answer and stated reasons</text>
+<text x="596" y="204" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="20" font-weight="700">Did the model respond?</text>
+<text x="596" y="246" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Response status and time</text>
+<text x="596" y="281" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Token usage</text>
+<path d="M204 322 V347 H596 V322" fill="none" stroke="#548a80" stroke-width="2.6" />
+<path d="M400 347 V375" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<rect x="24" y="378" width="752" height="84" fill="#0c3032" rx="8"/>
+<text x="400" y="410" text-anchor="middle" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="22" font-weight="700">One reference links both records</text>
+<text x="400" y="441" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="20" font-weight="400">Check the recommendation against the catalog.</text>
+</svg>

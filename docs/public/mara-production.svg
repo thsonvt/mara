@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="470" viewBox="0 0 800 470" role="img" aria-labelledby="title desc">
+<title id="title">How to move a tested release into production</title>
+<desc id="desc">Both environments have App, Planner, Profile and Product. Staging uses synthetic examples. Production starts with a limited rollout. Only the release moves between them.</desc>
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+<path d="M0 0 L10 5 L0 10 Z" fill="#548a80"/>
+</marker>
+</defs>
+<rect x="0" y="0" width="800" height="470" fill="#fff" rx="0"/>
+<rect x="0" y="0" width="800" height="100" fill="#0c3032" rx="0"/>
+<text x="26" y="30" text-anchor="start" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">PLANTIS     /     DEPLOYMENT</text>
+<text x="774" y="30" text-anchor="end" fill="#a7ebd6" font-family="Arial,sans-serif" font-size="15" font-weight="700">REFERENCE DESIGN</text>
+<text x="26" y="77" text-anchor="start" fill="#fff" font-family="Georgia,serif" font-size="33" font-weight="400">What moves from staging to production?</text>
+<rect x="24" y="125" width="320" height="247" fill="#f1f6f4" rx="10"/>
+<text x="184" y="166" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="26" font-weight="700">Staging</text>
+<text x="184" y="199" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Synthetic shoppers</text>
+<rect x="39" y="220" width="140" height="55" fill="#fff" rx="6"/>
+<text x="109" y="255" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">App</text>
+<rect x="189" y="220" width="140" height="55" fill="#fff" rx="6"/>
+<text x="259" y="255" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Planner</text>
+<rect x="39" y="288" width="140" height="55" fill="#fff" rx="6"/>
+<text x="109" y="323" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Profile</text>
+<rect x="189" y="288" width="140" height="55" fill="#fff" rx="6"/>
+<text x="259" y="323" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Product</text>
+<rect x="456" y="125" width="320" height="247" fill="#e2f5ee" rx="10"/>
+<text x="616" y="166" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="26" font-weight="700">Production</text>
+<text x="616" y="199" text-anchor="middle" fill="#244246" font-family="Arial,sans-serif" font-size="20" font-weight="400">Limited rollout</text>
+<rect x="471" y="220" width="140" height="55" fill="#fff" rx="6"/>
+<text x="541" y="255" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">App</text>
+<rect x="621" y="220" width="140" height="55" fill="#fff" rx="6"/>
+<text x="691" y="255" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Planner</text>
+<rect x="471" y="288" width="140" height="55" fill="#fff" rx="6"/>
+<text x="541" y="323" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Profile</text>
+<rect x="621" y="288" width="140" height="55" fill="#fff" rx="6"/>
+<text x="691" y="323" text-anchor="middle" fill="#0c3032" font-family="Arial,sans-serif" font-size="21" font-weight="700">Product</text>
+<path d="M352 265 H445" fill="none" stroke="#548a80" stroke-width="2.6" marker-end="url(#arrow)"/>
+<text x="400" y="223" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="17" font-weight="700">Tested</text>
+<text x="400" y="245" text-anchor="middle" fill="#006b59" font-family="Arial,sans-serif" font-size="17" font-weight="700">release</text>
+<rect x="24" y="394" width="752" height="52" fill="#0c3032" rx="8"/>
+<text x="400" y="427" text-anchor="middle" fill="#fff" font-family="Arial,sans-serif" font-size="21" font-weight="700">Customer data stays in production.</text>
+</svg>
