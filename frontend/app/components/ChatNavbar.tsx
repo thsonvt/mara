@@ -36,7 +36,7 @@ export function ChatNavbar({
           Trail Store
         </button>
         <form role="search" onSubmit={e => { e.preventDefault(); onSearch(query); }}>
-          <input type="search" placeholder="Search rain jackets by name, brand or feature" aria-label="Search rain jackets" value={query} onChange={e => onSearch(e.target.value)} />
+          <input type="search" placeholder="Search outdoor gear by name, brand or feature" aria-label="Search outdoor gear" value={query} onChange={e => onSearch(e.target.value)} />
           <button aria-label="Search"><Icon glyph="MagnifyingGlass" size={21} /></button>
         </form>
         <button className="shop-account" onClick={onUserClick} aria-label={`Open customer profile for ${selectedUser.name}`}>

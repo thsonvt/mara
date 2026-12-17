@@ -276,6 +276,7 @@ export default function ChatPage() {
       loading={loading}
       traceCount={traceCount}
       recommendedNames={recommendedNames}
+      hasReply={messages.some(m => m.role === "assistant")}
     >
       <aside className={`advisor ${chatOpen ? "chat-open" : ""}`} aria-label="Trail advisor">
         <div className="advisor-top">

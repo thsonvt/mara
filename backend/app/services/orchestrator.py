@@ -327,16 +327,22 @@ def _adapt_card(card: dict) -> dict:
     }
 
 
+def _catalog(query: dict) -> list[dict]:
+    fields = {key: 1 for key in (
+        "name", "brand", "category", "price", "description", "size_options",
+        "rating", "reviews_count", "attributes.eco_friendly", "attributes.waterproof",
+    )}
+    return list(mongo.col(mongo.PRODUCTS).find(query, {"_id": 0, **fields}).sort("name", 1))
+
+
+@app.get("/api/products")
+def products() -> list[dict]:
+    return _catalog({})
+
+
 @app.get("/api/rain-jackets")
 def rain_jackets() -> list[dict]:
-    fields = {key: 1 for key in (
-        "name", "brand", "price", "description", "size_options",
-        "rating", "reviews_count", "attributes.eco_friendly",
-    )}
-    return list(mongo.col(mongo.PRODUCTS).find(
-        {"category": "rain_jackets", "attributes.waterproof": True},
-        {"_id": 0, **fields},
-    ).sort("name", 1))
+    return _catalog({"category": "rain_jackets", "attributes.waterproof": True})
 
 
 @app.get("/api/profile/{user_id}")

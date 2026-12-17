@@ -121,19 +121,20 @@ export async function setSessionStar(sessionId: string, starred: boolean): Promi
   if (!res.ok) throw new Error(`Star update failed: ${res.status}`);
 }
 
-export interface Jacket {
+export interface Product {
+  category: string;
   name: string;
   brand: string;
   price: number;
   description: string;
   size_options: string[];
-  attributes: { eco_friendly: boolean };
+  attributes: { eco_friendly: boolean; waterproof: boolean };
   rating: number;
   reviews_count: number;
 }
 
-export async function getJackets(): Promise<Jacket[]> {
-  const res = await fetch("/api/rain-jackets");
+export async function getProducts(): Promise<Product[]> {
+  const res = await fetch("/api/products");
   if (!res.ok) throw new Error("Catalog unavailable");
   return res.json();
 }

@@ -170,3 +170,14 @@
   .product-view > div:last-child, .cart-view { padding: 20px; }
   .cart-view h2 { font-size: 19px; }
 }
+
+.cart-row > svg { flex: 0 0 96px; max-height: 110px; }
+.shop-grid.single-pick { grid-template-columns: minmax(0, 1fr); }
+.pick-detail { margin: 10px 0 14px; font-size: 15px; line-height: 1.55; color: var(--muted); }
+@media (min-width: 1150px), (min-width: 741px) and (max-width: 920px) {
+  .single-pick .shop-card { display: grid; grid-template-columns: 45% 55%; }
+  .single-pick .stage { height: 100%; min-height: 330px; }
+  .single-pick .shop-copy { padding: 30px 42px 30px 26px; }
+  .single-pick h2 { font-size: clamp(20px, 1.65vw, 30px); flex: none; }
+  .single-pick .add { max-width: 330px; }
+}
