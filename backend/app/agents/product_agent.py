@@ -9,6 +9,7 @@ from google.adk.agents import LlmAgent
 
 from ..common.errors import on_model_error
 from ..common.model import build_model
+from . import compact
 from ..common.tools import search_products
 
 INSTRUCTION = """\
@@ -36,6 +37,7 @@ def build_product_agent() -> LlmAgent:
         ),
         model=build_model(),
         instruction=INSTRUCTION,
+        before_agent_callback=compact.specialist,
         tools=[search_products],
         on_model_error_callback=on_model_error,
     )

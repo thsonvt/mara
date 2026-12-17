@@ -226,13 +226,13 @@ export default function ChatPage() {
     }
   }
 
-  function newSession() {
+  function newSession(nextModel = "", draft = "") {
     setMessages([]);
-    setModel("");
+    setModel(nextModel);
     setRecommendedNames([]);
     setSessionId(null);
     setTrace(null);
-    setInput("");
+    setInput(draft);
     setLatestSession(null);
     setErrorMsg(null);
   }
@@ -286,7 +286,10 @@ export default function ChatPage() {
         </div>
         {(Object.keys(models).length > 0 || model) && <div className="advisor-model">
           <label>Model
-            <select value={model} disabled={loading || !!sessionId} onChange={e => setModel(e.target.value)}>
+            <select value={model} disabled={loading} onChange={e => {
+              if (sessionId) newSession(e.target.value, input);
+              else setModel(e.target.value);
+            }}>
               <option value="">Qwen 3 4B · {process.env.NEXT_PUBLIC_MARA_LOCAL === "eks" ? "EC2" : "Local"}</option>
               {Object.entries(models).map(([id, name]) =>
                 <option key={id} value={id}>{name} · AWS</option>)}
@@ -295,7 +298,7 @@ export default function ChatPage() {
           </label>
           {model && <p>Bedrock global inference sends chat and tool data to AWS. Use sample data only.</p>}
           {!model && onEks && <p>Qwen runs on EC2 and can take several minutes. Use sample data only.</p>}
-          {sessionId && <p>Start a new chat to switch models.</p>}
+          {sessionId && <p>{loading ? "You can switch models after this reply." : "Switching models starts a new chat. This one stays in Chat history."}</p>}
         </div>}
         {errorMsg && (
           <div className="px-5 pt-3">

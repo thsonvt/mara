@@ -160,11 +160,16 @@ def _begin_chat(session_id: str, req: ChatRequest) -> None:
 
 def _recommended_names(reply: str, calls: list[dict]) -> list[str]:
     """Keep catalog names from search results in first-mention order, including follow-ups."""
-    def normalized(text: str) -> str:
-        return " " + re.sub(r"[\W_]+", " ", text.casefold()).strip() + " "
+    def normalized(value: str) -> str:
+        return re.sub(r"[\W_]+", " ", value.casefold()).strip()
 
-    text = normalized(reply)
-    positions = {}
+    def phrase(value: str) -> str:
+        return r"\b" + value.replace(" ", r"\W+") + r"\b"
+
+    text = reply.casefold().replace("_", " ")
+    verified = {}
+    brands = {}
+    prices = {}
     for call in calls:
         if call.get("tool_name") != "search_products" or call.get("error"):
             continue
@@ -177,9 +182,49 @@ def _recommended_names(reply: str, calls: list[dict]) -> list[str]:
         for row in rows:
             name = row.get("name") if isinstance(row, dict) else None
             if isinstance(name, str) and name:
-                index = text.find(normalized(name))
-                if index >= 0:
-                    positions[name] = index
+                verified[name] = normalized(name)
+                brand = row.get("brand")
+                if isinstance(brand, str) and brand.strip():
+                    brands[name] = normalized(brand)
+                if type(row.get("price")) in (float, int):
+                    prices[name] = row["price"]
+
+    suffix = re.compile(
+        r" (?:(?:(?:rain|down|fleece|softshell) )?jacket|hiking boot|approach shoe|"
+        r"trail (?:running )?shoe|trekking poles|sleeping bag|backpack|daypack|headlamp)$"
+    )
+    positions = {}
+    priced_mentions = {}
+    for name, full in verified.items():
+        if not full:
+            continue
+        pattern = phrase(full)
+        short = suffix.sub("", full)
+        brand = brands.get(name)
+        # A short model can also prefix another variant from an earlier search.
+        if (brand and short != full and short.startswith(brand + " ")
+                and sum((other + " ").startswith(short + " ") for other in verified.values()) == 1):
+            pattern += "|" + phrase(short) + r"(?=\s*(?:$|[^\w\s]|and\b|or\b|is\b))"
+        if match := re.search(pattern, text):
+            positions[name] = match.start()
+
+        # Bundle summaries can omit words inside a model name. Require the
+        # adjacent price and at least two model tokens in catalog order.
+        if not brand or name not in prices or not full.startswith(brand + " "):
+            continue
+        priced = (phrase(brand.removeprefix("the ")) + r"((?:[ \t-]+\w+){2,8})"
+                  r"\**[ \t]*(?:\(|[–—:-])?[ \t]*\$(\d{1,6}(?:\.\d\d)?)(?!\d|\.\d)")
+        for mention in re.finditer(priced, text):
+            words = normalized(mention[1])
+            if float(mention[2]) != prices[name] or not suffix.sub("", " " + words):
+                continue
+            model = iter(full.removeprefix(brand).split())
+            if all(word in model for word in words.split()):
+                priced_mentions.setdefault(mention.start(), set()).add(name)
+    for index, matches in priced_mentions.items():
+        if len(matches) == 1:
+            name, = matches
+            positions[name] = min(index, positions.get(name, index))
     return sorted(positions, key=positions.__getitem__)
 
 

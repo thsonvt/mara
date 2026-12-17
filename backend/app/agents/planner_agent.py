@@ -21,6 +21,7 @@ from ..common import config
 from ..common.a2a import make_session_forwarding_client
 from ..common.errors import on_model_error
 from ..common.model import build_model
+from . import compact
 
 INSTRUCTION = """\
 You are the Planner Agent — the orchestrator of a retail product advisor system.
@@ -75,12 +76,15 @@ def build_planner_agent() -> LlmAgent:
         "Searches the product catalog using semantic vector search + filters.",
         config.PRODUCT_AGENT_URL,
     )
+    profile = AgentTool(agent=remote_profile)
+    product = AgentTool(agent=remote_product)
     return LlmAgent(
         name="PlannerAgent",
         description="Orchestrates the retail advisor workflow using specialist sub-agents over A2A",
         model=build_model(),
         instruction=INSTRUCTION,
-        tools=[AgentTool(agent=remote_profile), AgentTool(agent=remote_product)],
+        tools=[profile, product],
+        before_agent_callback=compact.planner(profile, product),
         on_model_error_callback=on_model_error,
     )
 
