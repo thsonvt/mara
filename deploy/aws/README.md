@@ -1,6 +1,19 @@
 # Disposable MARA infrastructure in Singapore
 
-[lab.yaml](lab.yaml) provisions the infrastructure only. The EC2 machines are the EKS workers. The ECS cluster stays idle until a standalone Fargate task starts. Use the [EKS chart](../eks/) and [ECS task](../ecs/) separately.
+[lab.yaml](lab.yaml) provisions the infrastructure only. The EC2 machines are the EKS workers. The ECS cluster stays idle until a standalone Fargate task starts. Use the [EKS chart](Chart.yaml) and [ECS task](check.yaml) separately.
+
+## File guide
+
+| File | Purpose |
+|---|---|
+| [access.yaml](access.yaml) | CloudFormation IAM roles for the `mara-access` stack |
+| [lab.yaml](lab.yaml) | CloudFormation network, EKS, EC2 workers, ECS and ECR |
+| [check.yaml](check.yaml) | CloudFormation one-off ECS regression check |
+| [Chart.yaml](Chart.yaml), [values.yaml](values.yaml) and [templates/](templates/) | Helm chart, agent and inference scaling limits, and Kubernetes workloads |
+| [autoscaler.yaml](autoscaler.yaml) | EC2 worker scaling settings for the separate Cluster Autoscaler chart |
+| [queue.test.yaml](queue.test.yaml) | Prometheus queue signal tests |
+
+Run [lab.sh](lab.sh) from the repository root. The chart uses the shared root `litellm.yaml` as input. Keep the CloudFormation files out of `templates/`, which Helm renders as Kubernetes resources.
 
 ## One-time access setup
 
@@ -25,6 +38,10 @@ aws sts get-caller-identity --query Arn --output text
 Expect `assumed-role/MaraLabDeployer/` in the result. Use the same profile for CloudFormation, EKS, ECR, Helm and teardown. A session lasts at most one hour. Renew before cleanup. The one-hour session does not terminate infrastructure or delete the roles. [AWS CLI role profiles](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html).
 
 **Authority and limits.** The deployment role operates in Singapore on the two named stacks `mara-lab` and `mara-lab-check`. It can create billable resources. It can manage network resources tagged `Project=mara-lab`, including any pre-existing ones with that tag. Reserve the tag and the `mara-lab` name prefix for this sandbox. The worker launch check requires a CloudFormation call chain, the lab tag and `m6i.xlarge`. An ordinary untagged CLI launch should still be denied. The role passes only the six pre-created service roles to listed services and can create service-linked roles for EKS, its node groups, Auto Scaling and ECS. It cannot create arbitrary IAM roles, edit IAM policies or grant itself permissions. The CloudFormation role setup is separate from Atlas administration.
+
+## Updating an existing access stack
+
+If `Workers` failed on `iam:GetRole` for `AWSServiceRoleForAmazonEKSNodegroup`, use the trusted administrator session in Singapore. Select the existing **mara-access** stack, choose **Update stack**, replace the template with [access.yaml](access.yaml), and review the change to the deployment role. The additional statement allows only this service-linked role lookup. Wait for `UPDATE_COMPLETE`. The application stack and the IAM stack have separate lifecycles.
 
 ## Before creating compute
 

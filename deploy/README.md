@@ -37,18 +37,18 @@ flowchart TB
 | Workload | Controller and starting bounds | Evidence that matters |
 |---|---|---|
 | Data | [Atlas policy](atlas/README.md) scales database compute M10–M20. Managed storage grows independently to the lab cap. | Read and write p95, connections, search latency, data size, sustained CPU and the Atlas activity feed |
-| Agents | One Kubernetes [HPA](eks/templates/autoscaling.yaml) per role. Planner 1–2, Profile 1–2, Product 1–4. Each defaults to 65% of its own 250m CPU request. | Per-role CPU, concurrent requests, tool latency and errors. A role waiting for inference may use little CPU. |
+| Agents | One Kubernetes [HPA](aws/templates/autoscaling.yaml) per role. Planner 1–2, Profile 1–2, Product 1–4. Each defaults to 65% of its own 250m CPU request. | Per-role CPU, concurrent requests, tool latency and errors. A role waiting for inference may use little CPU. |
 | Inference | KEDA owns the Qwen HPA, 1–3 pods. Prometheus measures active plus waiting requests. Each pod starts with one slot. AWS manages Bedrock capacity separately. | Per-pod busy slots, deferred requests, time to first token, tokens per second, end-to-end p95 and Bedrock throttles |
 
 **Worker capacity.** Install the [Cluster Autoscaler](aws/README.md) after the base stack. Pending pods can trigger a fourth EC2 worker. Worker capacity and pod count have different limits. The three agent roles cannot share a worker. Additional replicas of one role can share a worker. Qwen prefers a spread across hosts but shares the CPU pool. The configured ceilings do not guarantee schedulability, especially during rollouts. ECS only runs the image check.
 
-**Inference routing.** LiteLLM calls one internal Qwen Service. Kubernetes distributes connections to ready endpoints. A reused HTTP connection can keep going to one pod. Measure per-pod load under concurrent chats. The [llama.cpp metrics](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) endpoint exposes active and deferred requests. The [Prometheus deployment](eks/templates/prometheus.yaml) discovers ready pods through headless DNS and scrapes them every five seconds. The [KEDA Prometheus scaler](https://keda.sh/docs/2.21/scalers/prometheus/) reads their total demand. It cannot redistribute requests already queued at a pod. Check per-pod traffic before assuming a new replica takes load. [Bedrock quotas](https://docs.aws.amazon.com/bedrock/latest/userguide/quotas.html) remain independent. A Qwen replica cannot absorb a Bedrock throttle automatically.
+**Inference routing.** LiteLLM calls one internal Qwen Service. Kubernetes distributes connections to ready endpoints. A reused HTTP connection can keep going to one pod. Measure per-pod load under concurrent chats. The [llama.cpp metrics](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) endpoint exposes active and deferred requests. The [Prometheus deployment](aws/templates/prometheus.yaml) discovers ready pods through headless DNS and scrapes them every five seconds. The [KEDA Prometheus scaler](https://keda.sh/docs/2.21/scalers/prometheus/) reads their total demand. It cannot redistribute requests already queued at a pod. Check per-pod traffic before assuming a new replica takes load. [Bedrock quotas](https://docs.aws.amazon.com/bedrock/latest/userguide/quotas.html) remain independent. A Qwen replica cannot absorb a Bedrock throttle automatically.
 
 **How the queue drives scaling.** The target per pod equals `qwen.slots + qwen.queuedPerReplica`. With one slot and zero queue allowance, one running request and two waiting give a target of three replicas. Counting active work prevents the signal from vanishing as waiting requests start running. The HPA respects its bounds, tolerance, sample interval and five-minute downscale stabilization. A missing Prometheus series is an error, so investigate a missing metric instead of treating it as an idle queue. The Prometheus store is ephemeral. It scrapes only Qwen and retains two hours of metrics. No chat payloads are required.
 
 **Whiteboard exercise.** During a sale, chat volume grows tenfold. First define the latency and correctness targets with the customer. Compare isolated catalog reads with full chats, then vary only concurrency at a fixed model and prompt. Watch each HPA and actual ready pods, worker placement, gateway traffic per endpoint and Atlas tier events. Verify names, prices and cross-session isolation at every step. Check that capacity falls again after traffic drops. A short run cannot prove Atlas scale-down. Do not infer a throughput gain from a single response time.
 
-Tune [values.yaml](eks/values.yaml) independently. For example `--set agents.product.max=6,agents.profile.targetCPU=50,qwen.max=2,qwen.slots=2` changes four settings. Extra slots share a context pool and CPU. Recheck context size before increasing slots. Kubernetes computes CPU utilization relative to requests and stabilizes scale-down for five minutes in these policies. See [HPA behavior](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/).
+Tune [values.yaml](aws/values.yaml) independently. For example `--set agents.product.max=6,agents.profile.targetCPU=50,qwen.max=2,qwen.slots=2` changes four settings. Extra slots share a context pool and CPU. Recheck context size before increasing slots. Kubernetes computes CPU utilization relative to requests and stabilizes scale-down for five minutes in these policies. See [HPA behavior](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/).
 
 ## Atlas Infinite
 
@@ -88,15 +88,15 @@ flowchart LR
 From the repository root with Helm, Docker and the existing local backend image available, run these checks.
 
 ```sh
-helm lint deploy/eks --set backendImage=backend,frontendImage=frontend,qwenImage=qwen --set-file routes=litellm.yaml
-helm template mara deploy/eks -n mara --set backendImage=backend,frontendImage=frontend,qwenImage=qwen --set-file routes=litellm.yaml | docker run --rm -i --network none -v "$PWD/deploy/eks/verify.py:/verify.py:ro" mara-backend:local python /verify.py
-helm template mara deploy/eks -n mara --set backendImage=backend,frontendImage=frontend,qwenImage=qwen,mongodbMode=atlas --set-file routes=litellm.yaml | docker run --rm -i --network none -v "$PWD/deploy/eks/verify.py:/verify.py:ro" mara-backend:local python /verify.py --atlas
+helm lint deploy/aws --set backendImage=backend,frontendImage=frontend,qwenImage=qwen --set-file routes=litellm.yaml
+helm template mara deploy/aws -n mara --set backendImage=backend,frontendImage=frontend,qwenImage=qwen --set-file routes=litellm.yaml | docker run --rm -i --network none -v "$PWD/deploy/aws/verify.py:/verify.py:ro" mara-backend:local python /verify.py
+helm template mara deploy/aws -n mara --set backendImage=backend,frontendImage=frontend,qwenImage=qwen,mongodbMode=atlas --set-file routes=litellm.yaml | docker run --rm -i --network none -v "$PWD/deploy/aws/verify.py:/verify.py:ro" mara-backend:local python /verify.py --atlas
 ```
 
 Test the PromQL demand signal against idle, queued, cross-pod, drained and missing samples. This checks the expression independently of scheduling and replica startup.
 
 ```sh
-docker run --rm --network none -v "$PWD/deploy/eks:/check:ro" --entrypoint /bin/promtool prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c test rules /check/queue.test.yaml
+docker run --rm --network none -v "$PWD/deploy/aws:/check:ro" --entrypoint /bin/promtool prom/prometheus@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c test rules /check/queue.test.yaml
 ```
 
 ## Run the Singapore lab when ready
@@ -120,7 +120,7 @@ aws sts get-caller-identity --profile mara-lab
 ./deploy/aws/lab.sh status
 ```
 
-The first stage creates the CloudFormation stack and hands worker capacity to Cluster Autoscaler. It does not run the application. The commands in [the infrastructure guide](aws/README.md) are the manual equivalent. Do not run them a second time. If provisioning fails, inspect stack events and wait for rollback before retrying. Preserve the run directory for recovery. If a failed stack was automatically deleted, verify its recorded stack ID is DELETE_COMPLETE before archiving the run directory manually.
+The first stage creates the CloudFormation stack and hands worker capacity to Cluster Autoscaler. It does not run the application. The commands in [the infrastructure guide](aws/README.md) are the manual equivalent. Do not run them a second time. If provisioning fails, inspect stack events and wait for rollback before retrying. Preserve the run directory for recovery. Use `./deploy/aws/lab.sh status` to see the original failure even after deletion. For a failed initial launch, the next confirmed `up` archives the prior record only after verifying its stack ID and DELETE_COMPLETE status. An active or released stack still blocks a retry.
 
 **Release** pushes the three private images, verifies immutable digests, runs backend tests in a Fargate task and installs Cluster Autoscaler, KEDA and the MARA chart. It initializes synthetic data and waits for the catalog index. The default is an in-cluster MongoDB development instance. For [Atlas Infinite](#atlas-infinite), configure the endpoint and secret in the dedicated namespace first and export `MONGODB_MODE=atlas`. Keep the same Git revision and database choice for the run.
 

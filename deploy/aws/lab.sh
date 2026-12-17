@@ -15,15 +15,15 @@ check() {
     extra=""
     if [[ $mode == atlas ]]; then extra="--atlas"; fi
     opts=(--set "backendImage=backend,frontendImage=frontend,qwenImage=qwen,mongodbMode=$mode" --set-file routes=litellm.yaml)
-    helm lint deploy/eks "${opts[@]}"
-    helm template mara deploy/eks -n mara "${opts[@]}" |
-      docker run --rm -i --network none -v "$PWD/deploy/eks/verify.py:/verify.py:ro" \
+    helm lint deploy/aws "${opts[@]}"
+    helm template mara deploy/aws -n mara "${opts[@]}" |
+      docker run --rm -i --network none -v "$PWD/deploy/aws/verify.py:/verify.py:ro" \
         "${MARA_CHECK_IMAGE:-mara-backend:local}" python /verify.py $extra
   done
   if command -v cfn-lint >/dev/null; then
-    cfn-lint -r "$AWS_REGION" -t deploy/aws/access.yaml deploy/aws/lab.yaml deploy/ecs/check.yaml
+    cfn-lint -r "$AWS_REGION" -t deploy/aws/access.yaml deploy/aws/lab.yaml deploy/aws/check.yaml
   else
-    uvx --offline cfn-lint -r "$AWS_REGION" -t deploy/aws/access.yaml deploy/aws/lab.yaml deploy/ecs/check.yaml
+    uvx --offline cfn-lint -r "$AWS_REGION" -t deploy/aws/access.yaml deploy/aws/lab.yaml deploy/aws/check.yaml
   fi
   echo "Offline checks passed. No AWS changes."
 }
@@ -36,18 +36,18 @@ build() (
   umask 077
   stage=$(mktemp -d)
   trap 'rm -rf -- "$stage"' EXIT
-  git archive HEAD backend frontend helpers deploy/eks | tar -xf - -C "$stage"
+  git archive HEAD backend frontend helpers deploy/aws/backend.Dockerfile deploy/aws/qwen.Dockerfile | tar -xf - -C "$stage"
   local file=qwen3-4b-instruct-2507-q4_K_M.gguf
   local model="${MARA_MODEL_DIR:-$HOME/Library/Application Support/MARA}/$file"
   test "$(shasum -a 256 "$model" | cut -d' ' -f1)" = 85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9 || die "Wrong Qwen model checksum"
   cd "$stage"
   docker build --platform linux/amd64 -t mara-backend:lab backend
-  docker build --platform linux/amd64 -f deploy/eks/backend.Dockerfile -t "mara-aws-backend:$TAG" .
+  docker build --platform linux/amd64 -f deploy/aws/backend.Dockerfile -t "mara-aws-backend:$TAG" .
   docker run --rm --platform linux/amd64 --network none -e LITELLM_LOCAL_MODEL_COST_MAP=True "mara-aws-backend:$TAG" python -m unittest discover -s tests -v
   docker build --platform linux/amd64 --build-arg NEXT_PUBLIC_MARA_LOCAL=eks --build-arg BACKEND_URL=http://orchestrator:8080 -t "mara-aws-frontend:$TAG" frontend
   mkdir model
   ln "$model" "model/$file" 2>/dev/null || cp "$model" "model/$file"
-  docker build --platform linux/amd64 -f deploy/eks/qwen.Dockerfile -t "mara-aws-qwen:$TAG" model
+  docker build --platform linux/amd64 -f deploy/aws/qwen.Dockerfile -t "mara-aws-qwen:$TAG" model
 )
 
 case "${1:-check}" in
@@ -70,6 +70,23 @@ verify_stack() {
   active=$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackId' --output text)
   [[ -s "$state/stack-id" && "$active" == "$(cat "$state/stack-id")" ]] || die "Stack ID differs from this lab run."
 }
+creation_failures() {
+  aws cloudformation describe-stack-events --stack-name "$1" --output json |
+    jq -r '.StackEvents | reverse[] | select(.ResourceStatus=="CREATE_FAILED" and .ResourceStatusReason!="Resource creation cancelled") | "\(.LogicalResourceId): \(.ResourceStatusReason)"'
+}
+wait_for_creation() {
+  if ! aws cloudformation wait stack-create-complete --stack-name "$1"; then
+    creation_failures "$1" >&2 || echo "Could not read stack events. Check CloudFormation." >&2
+    return 1
+  fi
+}
+check_worker_role() {
+  local result
+  # EKS checks for this service-linked role before creating it on first use.
+  if ! result=$(aws iam get-role --role-name AWSServiceRoleForAmazonEKSNodegroup --query Role.RoleName --output text 2>&1); then
+    [[ $result == *"(NoSuchEntity)"* ]] || die "EKS node role lookup failed. Check MFA and update mara-access with deploy/aws/access.yaml. $result"
+  fi
+}
 ensure_images() {
   require_clean
   for image in frontend backend qwen; do
@@ -78,11 +95,24 @@ ensure_images() {
 }
 case "$1" in
   status)
-    aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].[StackName,StackStatus,CreationTime]' --output table
+    id=$STACK
+    if [[ -s "$state/stack-id" ]]; then id=$(cat "$state/stack-id"); fi
+    status=$(aws cloudformation describe-stacks --stack-name "$id" --query 'Stacks[0].StackStatus' --output text)
+    echo "$STACK $status"
+    if [[ $status == DELETE_* || $status == *FAILED || $status == ROLLBACK_* ]]; then
+      creation_failures "$id"
+    fi
     exit ;;
   up)
+    previous=""
+    if [[ -e "$state/stack-id" ]]; then
+      previous=$(cat "$state/stack-id")
+      [[ $previous == "arn:aws:cloudformation:$AWS_REGION:$account:stack/$STACK/"* && ! -e "$state/release" ]] || die "Review the existing lab record before continuing."
+      status=$(aws cloudformation describe-stacks --stack-name "$previous" --query 'Stacks[0].StackStatus' --output text)
+      [[ $status == DELETE_COMPLETE ]] || die "Previous stack is $status. Check $0 status."
+    fi
+    check_worker_role
     ensure_images
-    [[ ! -e "$state/stack-id" ]] || die "A lab record exists. Check its status before creating a new one."
     cidr=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com | python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.stdin.read().strip()); assert a.is_global; print(str(a)+"/32")')
     [[ "$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text | cut -d. -f1)" -ge 16 ]] || die "Insufficient EC2 quota."
     [[ "$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running --query 'length(Reservations[].Instances[])' --output text)" == 0 ]] || die "Existing instances detected. Recheck available vCPUs manually."
@@ -95,9 +125,13 @@ case "$1" in
     echo "Account ending ${account: -4}, Singapore, Kubernetes API restricted to $cidr. Billed until teardown. No automatic deletion."
     read -r -p 'Type mara-lab to start: ' confirm
     [[ $confirm == "$STACK" ]] || die "Cancelled."
+    if [[ -n ${previous:-} ]]; then
+      mv "$state" "$state-closed-$(date +%s)"
+      mkdir "$state"
+    fi
     id=$(aws cloudformation create-stack --stack-name "$STACK" --template-body file://deploy/aws/lab.yaml --parameters "ParameterKey=OperatorCidr,ParameterValue=$cidr" --on-failure DELETE --timeout-in-minutes 45 --query StackId --output text)
     printf '%s\n' "$id" > "$state/stack-id"
-    aws cloudformation wait stack-create-complete --stack-name "$id"
+    wait_for_creation "$id"
     aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --parameter-overrides BootstrapWorkers=no "OperatorCidr=$cidr" --no-fail-on-empty-changeset
     aws eks update-kubeconfig --name "$STACK" --kubeconfig "$KUBECONFIG"
     kubectl get nodes
@@ -191,9 +225,9 @@ BACKEND_DIGEST=$(cat "$state/backend.digest")
 FRONTEND_DIGEST=$(cat "$state/frontend.digest")
 QWEN_DIGEST=$(cat "$state/qwen.digest")
 if [[ ! -s "$state/check-id" ]]; then
-  aws cloudformation create-stack --stack-name "$STACK-check" --template-body file://deploy/ecs/check.yaml --parameters "ParameterKey=RepositoryName,ParameterValue=${BACKEND#*/}" "ParameterKey=ImageDigest,ParameterValue=$BACKEND_DIGEST" --on-failure DELETE --query StackId --output text > "$state/check-id"
+  aws cloudformation create-stack --stack-name "$STACK-check" --template-body file://deploy/aws/check.yaml --parameters "ParameterKey=RepositoryName,ParameterValue=${BACKEND#*/}" "ParameterKey=ImageDigest,ParameterValue=$BACKEND_DIGEST" --on-failure DELETE --query StackId --output text > "$state/check-id"
 fi
-aws cloudformation wait stack-create-complete --stack-name "$(cat "$state/check-id")"
+wait_for_creation "$(cat "$state/check-id")"
 TASK_DEF=$(aws cloudformation describe-stacks --stack-name "$STACK-check" --query "Stacks[0].Outputs[?OutputKey=='TaskDefinitionArn'].OutputValue | [0]" --output text)
 CLUSTER=$(stack_output EcsClusterName)
 if [[ ! -s "$state/task" ]]; then
@@ -224,7 +258,7 @@ for name, fields in {
     print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":name},"stringData":fields}))
 PY
 fi
-helm upgrade --install mara deploy/eks -n mara --set-file routes=litellm.yaml --set-string mongodbMode="$MONGODB_MODE",backendImage="$BACKEND@$BACKEND_DIGEST",frontendImage="$FRONTEND@$FRONTEND_DIGEST",qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 15m
+helm upgrade --install mara deploy/aws -n mara --set-file routes=litellm.yaml --set-string mongodbMode="$MONGODB_MODE",backendImage="$BACKEND@$BACKEND_DIGEST",frontendImage="$FRONTEND@$FRONTEND_DIGEST",qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 15m
 kubectl -n mara get secret mara-agent-keys -o json | kubectl -n mara exec -i deployment/litellm -- python -c '
 import base64, hashlib, json, os, sys, urllib.request
 keys = json.load(sys.stdin)["data"]

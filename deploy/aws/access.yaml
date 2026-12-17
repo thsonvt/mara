@@ -210,6 +210,10 @@ Resources:
                 Effect: Allow
                 Action: [iam:GetRole, iam:ListAttachedRolePolicies]
                 Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/MaraLab*'
+              - Sid: CheckEksNodegroupServiceRole
+                Effect: Allow
+                Action: iam:GetRole
+                Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/aws-service-role/eks-nodegroup.amazonaws.com/AWSServiceRoleForAmazonEKSNodegroup'
               - Sid: EksWorkloadRoles
                 Effect: Allow
                 Action: iam:PassRole

@@ -1,0 +1,11 @@
+# Keep CloudFormation inputs and operational tooling out of Helm releases.
+access.yaml
+lab.yaml
+check.yaml
+autoscaler.yaml
+queue.test.yaml
+MaraLabPreflight.json
+*.sh
+*.py
+*.Dockerfile
+__pycache__/

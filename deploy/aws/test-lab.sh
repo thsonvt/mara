@@ -10,6 +10,12 @@ cat > "$tmp/aws" <<'MOCK'
 case "$*" in
   *"get-caller-identity --profile default"*) echo 000000000000 ;;
   *"get-caller-identity"*) echo "arn:aws:sts::000000000000:assumed-role/${TEST_ROLE:-MaraLabDeployer}/test" ;;
+  *"iam get-role --role-name AWSServiceRoleForAmazonEKSNodegroup"*)
+    echo "An error occurred (${ROLE_ERROR:-AccessDenied})" >&2; exit 254 ;;
+  *"describe-stacks --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
+    echo "${OLD_STATUS:-DELETE_COMPLETE}" ;;
+  *"describe-stack-events --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
+    echo '{"StackEvents":[{"LogicalResourceId":"Other","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"Resource creation cancelled"},{"LogicalResourceId":"Workers","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"missing iam:GetRole"}]}' ;;
   *"describe-stacks"*) echo test-stack ;;
   *) echo "Unexpected AWS operation" >> "$HOME/unsafe"; exit 1 ;;
 esac
@@ -27,4 +33,14 @@ TEST_ROLE=UnexpectedRole expect_block 'Expected the MFA deployment role' status
 expect_block 'Stack ID differs' release
 expect_block 'Stack ID differs' down
 expect_block 'Usage:' typo
-echo "Wrong role, missing stack identity and unknown commands blocked."
+state="$tmp/.aws/mara-lab-000000000000"
+mkdir -p "$state"
+echo 'arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old' > "$state/stack-id"
+./deploy/aws/lab.sh status > "$tmp/output" 2>&1
+grep -q 'Workers.*missing iam:GetRole' "$tmp/output"
+! grep -q 'Resource creation cancelled' "$tmp/output" || exit 1
+OLD_STATUS=CREATE_IN_PROGRESS expect_block 'CREATE_IN_PROGRESS' up
+expect_block 'mara-access' up
+test -s "$state/stack-id"
+test ! -e "$tmp/unsafe"
+echo "Role, stack identity, rollback reporting and retry guards passed."
