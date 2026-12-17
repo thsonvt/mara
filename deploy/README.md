@@ -17,7 +17,7 @@ flowchart TB
     P & F & R --> G[LiteLLM]
     G --> DB[(PostgreSQL on EBS)]
     G --> S[Qwen Service]
-    S --> Q[llama.cpp · 1–3 CPU pods]
+    S --> Q[llama.cpp · 1–2 CPU pods]
     Metrics[Metrics Server] --> HPAs[Three agent CPU autoscalers]
     HPAs -.-> P & F & R
     Q -->|active and waiting requests| Prom[Prometheus]
@@ -38,17 +38,23 @@ flowchart TB
 |---|---|---|
 | Data | [Atlas policy](atlas/README.md) scales database compute M10–M20. Managed storage grows independently to the lab cap. | Read and write p95, connections, search latency, data size, sustained CPU and the Atlas activity feed |
 | Agents | One Kubernetes [HPA](aws/templates/autoscaling.yaml) per role. Planner 1–2, Profile 1–2, Product 1–4. Each defaults to 65% of its own 250m CPU request. | Per-role CPU, concurrent requests, tool latency and errors. A role waiting for inference may use little CPU. |
-| Inference | KEDA owns the Qwen HPA, 1–3 pods. Prometheus measures active plus waiting requests. Each pod starts with one slot. AWS manages Bedrock capacity separately. | Per-pod busy slots, deferred requests, time to first token, tokens per second, end-to-end p95 and Bedrock throttles |
+| Inference | KEDA owns the Qwen HPA, 1–2 pods. Prometheus measures active plus waiting requests. Each pod starts with one slot. AWS manages Bedrock capacity separately. | Per-pod busy slots, deferred requests, time to first token, tokens per second, end-to-end p95 and Bedrock throttles |
 
 **Worker capacity.** Install the [Cluster Autoscaler](aws/README.md) after the base stack. Pending pods can trigger a fourth EC2 worker. Worker capacity and pod count have different limits. The three agent roles cannot share a worker. Additional replicas of one role can share a worker. Qwen prefers a spread across hosts but shares the CPU pool. The configured ceilings do not guarantee schedulability, especially during rollouts. ECS only runs the image check.
 
 **Inference routing.** LiteLLM calls one internal Qwen Service. Kubernetes distributes connections to ready endpoints. A reused HTTP connection can keep going to one pod. Measure per-pod load under concurrent chats. The [llama.cpp metrics](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) endpoint exposes active and deferred requests. The [Prometheus deployment](aws/templates/prometheus.yaml) discovers ready pods through headless DNS and scrapes them every five seconds. The [KEDA Prometheus scaler](https://keda.sh/docs/2.21/scalers/prometheus/) reads their total demand. It cannot redistribute requests already queued at a pod. Check per-pod traffic before assuming a new replica takes load. [Bedrock quotas](https://docs.aws.amazon.com/bedrock/latest/userguide/quotas.html) remain independent. A Qwen replica cannot absorb a Bedrock throttle automatically.
 
-**How the queue drives scaling.** The target per pod equals `qwen.slots + qwen.queuedPerReplica`. With one slot and zero queue allowance, one running request and two waiting give a target of three replicas. Counting active work prevents the signal from vanishing as waiting requests start running. The HPA respects its bounds, tolerance, sample interval and five-minute downscale stabilization. A missing Prometheus series is an error, so investigate a missing metric instead of treating it as an idle queue. The Prometheus store is ephemeral. It scrapes only Qwen and retains two hours of metrics. No chat payloads are required.
+**How the queue drives scaling.** The target per pod equals `qwen.slots + qwen.queuedPerReplica`. With one slot and zero queue allowance, one running request and one waiting request give a target of two replicas. Additional demand queues at the two-pod lab limit. Counting active work prevents the signal from vanishing as waiting requests start running. The HPA respects its bounds, tolerance, sample interval and five-minute downscale stabilization. A missing Prometheus series is an error, so investigate a missing metric instead of treating it as an idle queue. The Prometheus store is ephemeral. It scrapes only Qwen and retains two hours of metrics. No chat payloads are required.
 
 **Whiteboard exercise.** During a sale, chat volume grows tenfold. First define the latency and correctness targets with the customer. Compare isolated catalog reads with full chats, then vary only concurrency at a fixed model and prompt. Watch each HPA and actual ready pods, worker placement, gateway traffic per endpoint and Atlas tier events. Verify names, prices and cross-session isolation at every step. Check that capacity falls again after traffic drops. A short run cannot prove Atlas scale-down. Do not infer a throughput gain from a single response time.
 
 Tune [values.yaml](aws/values.yaml) independently. For example `--set agents.product.max=6,agents.profile.targetCPU=50,qwen.max=2,qwen.slots=2` changes four settings. Extra slots share a context pool and CPU. Recheck context size before increasing slots. Kubernetes computes CPU utilization relative to requests and stabilizes scale-down for five minutes in these policies. See [HPA behavior](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/).
+
+## Qwen on the lab workers
+
+On EKS, a direct single-category lookup takes a shorter route through the same A2A services. The planner asks Profile for preferences and memory and Product for filtered Atlas results. Qwen ranks that small list once. MARA takes names, descriptions and prices from the verified products. A model response without a valid ranking uses the search order. Multi-category requests, comparisons, memory updates and Bedrock calls retain the original agent workflow. Their latency can be substantially higher.
+
+The CPU lab limits gateway generations to 192 tokens with no gateway retries for Qwen. The direct rank call asks for 12 tokens. EKS allows 630 seconds for the storefront proxy and agent pod termination so that a 600-second agent call can finish. A new replica serves new requests and cannot move an existing generation.
 
 ## Atlas Infinite
 

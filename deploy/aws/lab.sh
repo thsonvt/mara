@@ -169,6 +169,22 @@ if [[ $1 == connect ]]; then
 fi
 
 if [[ $1 == down ]]; then
+  # Check every repo before teardown. A rolling update may retain earlier digests.
+  verified=()
+  for name in backend frontend qwen; do
+    repo="$STACK/$name"
+    digests=$(aws ecr list-images --repository-name "$repo" --query 'imageIds[].imageDigest' --output json | jq -r 'unique[]')
+    [[ -n $digests ]] || continue
+    records=("$state/$name.digest")
+    for previous in "$state"/rollback-*/"$name.digest"; do
+      [[ -s $previous ]] && records+=("$previous")
+    done
+    while read -r digest; do
+      [[ $digest =~ ^sha256:[a-f0-9]{64}$ && -s "$state/$name.digest" ]] &&
+        grep -Fxq "$digest" "${records[@]}" || die "Unrecognized images in $repo. Review before deleting."
+      verified+=("$repo/$digest")
+    done <<< "$digests"
+  done
   if [[ -s "$state/task" ]]; then
     aws ecs wait tasks-stopped --cluster "$STACK" --tasks "$(cat "$state/task")"
   fi
@@ -189,12 +205,10 @@ if [[ $1 == down ]]; then
     done
     [[ $claims == 0 ]] || die 'Check remaining EBS volumes before deleting the cluster.'
   fi
-  for name in backend frontend qwen; do
-    repo="$STACK/$name"
-    digests=$(aws ecr list-images --repository-name "$repo" --query 'imageIds[].imageDigest' --output text)
-    [[ -z "$digests" ]] && continue
-    [[ -f "$state/$name.digest" && "$digests" == "$(cat "$state/$name.digest")" ]] || die "Unrecognized images in $repo. Review before deleting."
-    aws ecr batch-delete-image --repository-name "$repo" --image-ids "imageDigest=$digests" --output json | jq -e '.failures == []' >/dev/null
+  for image in "${verified[@]:-}"; do
+    [[ -n $image ]] || continue
+    aws ecr batch-delete-image --repository-name "${image%/*}" --image-ids "imageDigest=${image##*/}" --output json |
+      jq -e '.failures == []' >/dev/null
   done
   delete_base
   exit

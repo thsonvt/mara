@@ -35,8 +35,17 @@ kind: ConfigMap
 metadata:
   name: mara-routes
 data:
+  {{- $routes := required "Pass --set-file routes=litellm.yaml" .Values.routes | fromYaml }}
+  {{- $_ := set $routes.general_settings "store_prompts_in_spend_logs" false }}
+  {{- range $route := $routes.model_list }}
+    {{- if eq $route.model_name "mara-qwen" }}
+      {{- $_ := set $route.litellm_params "api_base" "http://qwen:18383/v1" }}
+      {{- $_ := set $route.litellm_params "max_tokens" 192 }}
+      {{- $_ := set $route.litellm_params "num_retries" 0 }}
+    {{- end }}
+  {{- end }}
   routes.yaml: |
-{{ required "Pass --set-file routes=litellm.yaml" .Values.routes | replace "host.docker.internal" "qwen" | replace "store_prompts_in_spend_logs: true" "store_prompts_in_spend_logs: false" | indent 4 }}
+{{ $routes | toYaml | indent 4 }}
 {{ end }}
 {{ range $name, $port := $services }}
 ---

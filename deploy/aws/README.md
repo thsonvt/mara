@@ -133,6 +133,10 @@ Verify the status lists the expected group with minimum 3 and maximum 4. An agen
 
 ## Remove the lab
 
+Check the lab account, template, VPC and project before deleting anything. For a managed Atlas run, export the data you need first. If a separate `mara-lab-atlas` stack holds the interface endpoint, remove that specific endpoint from Atlas and delete its CloudFormation stack before deleting the VPC. Atlas compute, backup and endpoint services have a separate lifecycle. Terminate only the intended disposable cluster and remove its unused endpoint service, then confirm billing in Atlas. `lab.sh down` does not terminate an Atlas cluster.
+
+The script checks ECR against the current release digests and the previous digests in this run's `rollback-<revision>/` directories before removing workloads. It stops on unknown images. Keep the local state directory intact.
+
 1. Record the stack ID, outputs, running task ARNs and PVC volume IDs. Stop lab tasks, wait for them to stop and delete the separate ECS task stack. Remove any lab load balancers while their controllers still run.
 2. Run `helm uninstall mara-autoscaler -n kube-system` to stop capacity changes. Export any data you need before uninstalling the release. Run `helm uninstall mara -n mara` if installed under that name. After removing the MARA ScaledObject, uninstall KEDA with `helm uninstall keda -n keda` only if this lab installed it exclusively. Check `kubectl -n mara get pvc` and `kubectl get pv`. Delete only remaining disposable lab claims and verify the associated EBS volumes disappear **while the CSI driver is still running**.
 3. The three private ECR repositories have `EmptyOnDelete: false`. For each output URI (backend, frontend and Qwen), inspect the repository name after the first slash. Remove only verified lab digests. A digest deletion removes every tag pointing at that image. For multi-platform images remove the parent index before its unreferenced children. Stop if any unfamiliar images remain. All three repositories must be empty for normal stack deletion.

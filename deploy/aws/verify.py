@@ -87,6 +87,9 @@ for name in sorted(targets):
 assert objects["Deployment", "litellm"]["spec"]["template"]["spec"]["serviceAccountName"] == "mara-gateway"
 routes = yaml.safe_load(objects["ConfigMap", "mara-routes"]["data"]["routes.yaml"])
 assert routes["model_list"][0]["litellm_params"]["api_base"] == "http://qwen:18383/v1"
+qwen_route = next(r["litellm_params"] for r in routes["model_list"] if r["model_name"] == "mara-qwen")
+assert qwen_route["max_tokens"] == 192 and qwen_route["num_retries"] == 0
+assert all(r["litellm_params"]["max_tokens"] == 1024 for r in routes["model_list"] if r["model_name"] in ("mara-nova", "mara-haiku"))
 assert routes["general_settings"]["store_prompts_in_spend_logs"] is False
 assert {name for kind, name in objects if kind == "StatefulSet"} == (
     {"gateway-db"} if atlas else {"mongo", "gateway-db"}

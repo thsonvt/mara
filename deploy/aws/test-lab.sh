@@ -17,6 +17,11 @@ case "$*" in
   *"describe-stack-events --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
     echo '{"StackEvents":[{"LogicalResourceId":"Other","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"Resource creation cancelled"},{"LogicalResourceId":"Workers","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"missing iam:GetRole"}]}' ;;
   *"describe-stacks"*) echo test-stack ;;
+  "config current-context") echo arn:aws:eks:ap-southeast-1:000000000000:cluster/mara-lab ;;
+  "ecr list-images --repository-name mara-lab/backend "*) echo "$IMAGES" ;;
+  "ecr list-images "*) echo '[]' ;;
+  "ecr batch-delete-image "*) echo "$*" >> "$HOME/removed"; echo '{"failures":[]}' ;;
+  "cloudformation delete-stack --stack-name test-stack"|"cloudformation wait stack-delete-complete --stack-name test-stack") exit 0 ;;
   *"cloudformation list-exports"*)
     for role in Cluster Node Gateway Storage Autoscaler Execution; do
       echo "MaraLab${role}RoleArn role"
@@ -60,4 +65,22 @@ test "$(grep -Fc '!FindInMap [Lab, Worker, InstanceType]' deploy/aws/access.yaml
 grep -Fq 'InstanceType: m7i-flex.large' deploy/aws/access.yaml
 test -s "$state/stack-id"
 test ! -e "$tmp/unsafe"
-echo "Role, stack identity, rollback reporting and retry guards passed."
+echo test-stack > "$state/stack-id"
+echo 'abc:atlas' > "$state/release"
+mkdir "$state/rollback-123456789abc"
+current="sha256:$(printf '%064d' 1)"
+prior="sha256:$(printf '%064d' 2)"
+unknown="sha256:$(printf '%064d' 3)"
+echo "$current" > "$state/backend.digest"
+echo "$prior" > "$state/rollback-123456789abc/backend.digest"
+export IMAGES
+IMAGES=$(printf '["%s","%s"]' "$current" "$unknown")
+if ./deploy/aws/lab.sh down <<<delete-mara-lab > "$tmp/output" 2>&1; then exit 1; fi
+grep -Fq 'Unrecognized images' "$tmp/output"
+test ! -e "$tmp/removed"
+IMAGES=$(printf '["%s","%s","%s"]' "$current" "$prior" "$prior")
+./deploy/aws/lab.sh down <<<delete-mara-lab > "$tmp/output" 2>&1
+grep -Fq "imageDigest=$current" "$tmp/removed"
+grep -Fq "imageDigest=$prior" "$tmp/removed"
+test ! -e "$tmp/unsafe"
+echo "Role, stack identity, rollback, release image and retry guards passed."
