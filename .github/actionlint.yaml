@@ -1,0 +1,2 @@
+self-hosted-runner:
+  labels: [mara-build, mara-staging, mara-production]

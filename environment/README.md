@@ -50,6 +50,6 @@ MARA_ENV=staging ./deploy/aws/lab.sh down
 5. Verify removal of the compute and check stacks, workers, repositories and EBS volumes. Verify the selected data stack is intact and the writer reaches zero ACUs in CloudWatch. Backups, secrets and storage can still cost money. On the next staging run, reopen the saved conversation. Teardown does not retire Atlas or the Aurora data stacks.
 6. For a separately approved production rehearsal, use `production` consistently for the environment parameter, CLI flag, selector and stack name. Supply independently approved production data through a separate import process. The current storefront expects sample shopper IDs. A successful production schema check alone cannot prove shopping works.
 
-## CI/CD handoff
+## CI/CD
 
-[Original Kanopy values](kanopy/) remain available to the inherited Drone pipeline. The AWS path is manual. The existing lab deletes private ECR images on teardown. Before automated promotion, retain immutable images outside the disposable stack, record the frontend/backend/Qwen digests and chart revision, and promote those exact artifacts after staging evidence and production approval. Use distinct deployment identities and require a rollback rehearsal. A Helm rollback cannot undo a database migration.
+[GitHub Actions release guide](../deploy/aws/DELIVERY.md) covers build checks, the retained registry, manual staging and production approvals, rollback and shutdown. [Original Kanopy values](kanopy/) remain available to the inherited Drone pipeline. Delivery is disabled until configured.

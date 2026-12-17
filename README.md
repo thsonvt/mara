@@ -4,7 +4,7 @@
 
 This local MARA project builds on [MongoDB Industry Solutions’ original retail advisor](https://github.com/mongodb-industry-solutions/multi-agent-retail-advisor-with-memory/tree/e9182de155a53cec288dff913a944d5831fa6d81). See the [local product photo credits](frontend/public/gear/sources.txt) before reusing assets.
 
-**AWS migration** · [Aurora PostgreSQL, staging and production](environment/README.md) · [Learning plan](docs/AURORA_MIGRATION.md). The AWS code has offline checks. Live deployment and automated promotion remain pending.
+**AWS migration** · [Aurora PostgreSQL, staging and production](environment/README.md) · [Learning plan](docs/AURORA_MIGRATION.md). [GitHub Actions CI and manual promotion](deploy/aws/DELIVERY.md) are separate. AWS delivery requires setup and approval.
 
 Start with the [local Mac guide](LOCAL.md), [architecture](docs/ARCHITECTURE.md) and [decision records](docs/adr/README.md). This version runs Qwen through LiteLLM with Atlas Local text search. The upstream hosted configuration below describes another runtime. The inherited Drone and Helm files target the original infrastructure.
 

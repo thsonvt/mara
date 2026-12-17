@@ -7,6 +7,7 @@ import yaml
 parser = argparse.ArgumentParser()
 parser.add_argument("--inference", action="store_true")
 parser.add_argument("--atlas", action="store_true")
+parser.add_argument("--delivery", action="store_true")
 parser.add_argument("--environment", choices=("staging", "production"))
 parser.add_argument("--queue-per-replica", type=int, default=0)
 options = parser.parse_args()
@@ -52,6 +53,7 @@ if options.inference:
     print("Verified isolated inference without database or agent workloads.")
     sys.exit(0)
 
+assert (("StorageClass", "mara-lab-gp3") in objects) == (not options.delivery)
 config = objects["ConfigMap", "mara-backend"]["data"]
 for role in ("planner", "profile", "product"):
     name = f"{role}-agent-service"

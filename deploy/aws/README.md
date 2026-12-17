@@ -4,6 +4,8 @@
 
 For Aurora, use the [staging and production guide](../../environment/README.md). It covers the separate data stacks, schema bootstrap and daily compute teardown. The original Atlas instructions below still apply to the Atlas path.
 
+For GitHub Actions, follow the [release procedure](DELIVERY.md) instead of the local image release steps.
+
 ## File guide
 
 | File | Purpose |

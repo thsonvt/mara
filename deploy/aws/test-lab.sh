@@ -62,6 +62,8 @@ TEST_ROLE=UnexpectedRole expect_block 'Expected the MFA deployment role' status
 expect_block 'Stack ID differs' release
 expect_block 'Stack ID differs' down
 expect_block 'Usage:' typo
+expect_block 'Set MARA_ENV' up-cd
+expect_block 'Set MARA_ENV' prepare-cd
 state="$tmp/.aws/mara-lab-000000000000"
 mkdir -p "$state"
 echo 'arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old' > "$state/stack-id"

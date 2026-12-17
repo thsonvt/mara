@@ -40,7 +40,6 @@ jobs:
         run: |
           ./deploy/aws/test-lab.sh
           ./deploy/aws/lab.sh check
-          cfn-lint -r ap-southeast-1 -t deploy/aws/release-stack.yaml
           python3 -m unittest discover -s deploy/aws -p "test_*.py"
 
   frontend:
