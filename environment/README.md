@@ -8,6 +8,7 @@ One disposable EKS lab runs **one environment at a time**. Each environment has 
 | Helm values | [app](staging-app.yaml), [planner](staging-planner.yaml), [product](staging-product.yaml), [profile](staging-profile.yaml) | [app](production-app.yaml), [planner](production-planner.yaml), [product](production-product.yaml), [profile](production-profile.yaml) |
 | Namespace | `mara-staging` | `mara-production` |
 | Data stack and cluster | `mara-staging-data` | `mara-production-data` |
+| Automated backup retention | 1 day for the free-plan lab | 7 days, requires a plan that supports this retention |
 | Bootstrap | Schema, 135 products and 3 synthetic users | Schema only, no fixtures |
 | Product replicas | 1–2 | 1–4 |
 

@@ -23,6 +23,9 @@ Rules:
       - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
         AssertDescription: Deploy the data stack in ap-southeast-1.
 
+Conditions:
+  IsStaging: !Equals [!Ref Environment, staging]
+
 Mappings:
   Networks:
     staging: {Cidr: 10.85.0.0/16}
@@ -82,7 +85,8 @@ Resources:
       DBSubnetGroupName: !Ref Subnets
       VpcSecurityGroupIds: [!GetAtt DatabaseSecurityGroup.GroupId]
       StorageEncrypted: true
-      BackupRetentionPeriod: 7
+      # The free-plan staging account rejected seven days on cluster creation.
+      BackupRetentionPeriod: !If [IsStaging, 1, 7]
       DeletionProtection: true
       ServerlessV2ScalingConfiguration:
         MinCapacity: 0
