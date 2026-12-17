@@ -10,7 +10,7 @@ die() { echo "$*" >&2; exit 1; }
 
 check() {
   local mode extra
-  local opts
+  local opts templates
   for mode in local atlas inference; do
     extra=""
     if [[ $mode == atlas ]]; then extra="--atlas"; fi
@@ -24,10 +24,11 @@ check() {
       docker run --rm -i --network none -v "$PWD/deploy/aws/verify.py:/verify.py:ro" \
         "${MARA_CHECK_IMAGE:-mara-backend:local}" python /verify.py $extra
   done
+  templates=(deploy/aws/{access,lab,check,cloudwatch}.yaml)
   if command -v cfn-lint >/dev/null; then
-    cfn-lint -r "$AWS_REGION" -t deploy/aws/access.yaml deploy/aws/lab.yaml deploy/aws/check.yaml
+    cfn-lint -r "$AWS_REGION" -t "${templates[@]}"
   else
-    uvx --offline cfn-lint -r "$AWS_REGION" -t deploy/aws/access.yaml deploy/aws/lab.yaml deploy/aws/check.yaml
+    uvx --offline cfn-lint -r "$AWS_REGION" -t "${templates[@]}"
   fi
   echo "Offline checks passed. No AWS changes."
 }
