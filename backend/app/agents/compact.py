@@ -92,7 +92,7 @@ def planner(profile, product):
         prompt = ("Rank these products for this shopper. Return only comma-separated item numbers, best first.\n"
                   + match[2] + "\n" + preferences[:240] + "\n" + "\n".join(choices))
         result = await GatewayClient().acompletion(
-            model=config.LLM_MODEL, api_base=config.LLM_BASE_URL, api_key=config.LLM_API_KEY,
+            model=config.LLM_MODEL, tools=None, api_base=config.LLM_BASE_URL, api_key=config.LLM_API_KEY,
             messages=[{"role": "user", "content": prompt}], max_tokens=12, temperature=0, timeout=55, num_retries=0,
         )
         ranking = result.choices[0].message.content or ""

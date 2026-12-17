@@ -44,3 +44,4 @@ class CompactTests(unittest.IsolatedAsyncioTestCase):
             profile.run_async.assert_awaited_once()
             product.run_async.assert_awaited_once()
             rank.assert_awaited_once()
+            self.assertIsNone(rank.await_args.kwargs["tools"])
