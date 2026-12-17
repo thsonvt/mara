@@ -27,6 +27,7 @@ LLM_BASE_URL: str = os.environ.get("LLM_BASE_URL", "")
 # as an Anthropic model.
 LLM_MODEL: str = os.environ.get("LLM_MODEL", "claude-sonnet-4-5")
 BEDROCK_ENABLED = os.environ.get("MARA_BEDROCK") == "1"
+COMPACT_QWEN = os.environ.get("MARA_COMPACT_QWEN") == "1"
 BEDROCK_MODELS = {"mara-nova": "Nova 2 Lite", "mara-haiku": "Claude Haiku 4.5"}
 
 # --- Retrieval models (Voyage 4 asymmetric embedding + native reranking) ---

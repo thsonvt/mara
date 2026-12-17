@@ -22,6 +22,13 @@ class GatewayClient(LiteLLMClient):
         model = context.model_override.get()
         if model:
             kwargs["model"] = f"openai/{model}"
+        elif config.COMPACT_QWEN and kwargs.get("model") == "openai/mara-qwen":
+            # The lab's CPU workers decode about two tokens per second per slot.
+            kwargs["max_tokens"] = min(kwargs.get("max_tokens") or 192, 192)
+            messages = kwargs.get("messages")
+            if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
+                brief = "\nUse the required tools. Limit your reply to 60 words. Keep exact product names and prices."
+                kwargs["messages"] = [{**messages[0], "content": messages[0]["content"] + brief}, *messages[1:]]
         session_id = context.get_session_id()
         if session_id:
             kwargs.setdefault("extra_body", {})["litellm_session_id"] = session_id

@@ -14,6 +14,8 @@ spec:
       labels: {app: {{ $role }}-agent-service, mara-agent: {{ $role }}}
     spec:
       automountServiceAccountToken: false
+      # Let Uvicorn finish an in-flight A2A call during HPA scale-down.
+      terminationGracePeriodSeconds: 630
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

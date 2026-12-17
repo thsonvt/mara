@@ -17,6 +17,7 @@ data:
   MONGODB_DATABASE: mara
   MARA_TEXT_ONLY: "1"
   MARA_BEDROCK: "1"
+  MARA_COMPACT_QWEN: "1"
   LLM_BASE_URL: http://litellm:4000/v1
   LLM_MODEL: openai/mara-qwen
   LITELLM_LOCAL_MODEL_COST_MAP: "True"

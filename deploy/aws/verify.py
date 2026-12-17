@@ -57,6 +57,7 @@ for role in ("planner", "profile", "product"):
     svc = objects["Service", name]["spec"]
     deployment = objects["Deployment", name]["spec"]
     assert "replicas" not in deployment
+    assert deployment["template"]["spec"]["terminationGracePeriodSeconds"] >= 600
     assert deployment["template"]["metadata"]["labels"]["mara-agent"] == role
     pod = deployment["template"]["spec"]
     rule, = pod["affinity"]["podAntiAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]

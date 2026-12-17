@@ -13,6 +13,23 @@ from google.adk.models.lite_llm import LiteLLMClient
 
 
 class ModelRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_qwen_budget_is_isolated_from_cloud_models(self):
+        messages = [{"role": "system", "content": "Use tools."}]
+        with patch.object(config, "COMPACT_QWEN", True), \
+             patch.object(LiteLLMClient, "acompletion", new_callable=AsyncMock) as send:
+            client = GatewayClient()
+            await client.acompletion(model="openai/mara-qwen", messages=messages)
+            self.assertEqual(send.call_args.kwargs["max_tokens"], 192)
+            self.assertIn("60 words", send.call_args.kwargs["messages"][0]["content"])
+            self.assertEqual(messages[0]["content"], "Use tools.")
+            token = context.model_override.set("mara-nova")
+            try:
+                await client.acompletion(model="openai/mara-qwen", messages=messages)
+            finally:
+                context.model_override.reset(token)
+            self.assertNotIn("max_tokens", send.call_args.kwargs)
+            self.assertEqual(send.call_args.kwargs["messages"], messages)
+
     def test_cloud_is_opt_in_and_unknown_routes_are_rejected_before_writes(self):
         for enabled, model in [(False, "mara-nova"), (True, "unlisted")]:
             with patch.object(config, "BEDROCK_ENABLED", enabled), patch.object(mongo, "init_session") as init:

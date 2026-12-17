@@ -67,6 +67,7 @@ const SAMPLE_QUERIES_BY_USER: Record<string, string[]> = {
 
 const TAB_ORDER = ["customer", "agents", "trace", "mongo"] as const;
 type TabName = (typeof TAB_ORDER)[number];
+const onEks = process.env.NEXT_PUBLIC_MARA_LOCAL === "eks";
 
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -77,6 +78,7 @@ export default function ChatPage() {
   const [selectedUser, setSelectedUser] = useState(USERS[0]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
   const [agents, setAgents] = useState<AgentCard[]>([]);
   const [trace, setTrace] = useState<TraceResponse | null>(null);
   const [activeTab, setActiveTab] = useState<TabName>("agents");
@@ -135,11 +137,35 @@ export default function ChatPage() {
     list.scrollTop = last ? last.offsetTop - 12 : list.scrollHeight;
   }, [messages]);
 
+  useEffect(() => {
+    if (!onEks || !loading || !sessionId) return;
+    const start = Date.now();
+    let stopped = false;
+    let fetching = false;
+    const timer = window.setInterval(async () => {
+      setElapsed(Math.floor((Date.now() - start) / 1000));
+      if (fetching) return;
+      fetching = true;
+      try {
+        const progress = await getTrace(sessionId);
+        if (!stopped) setTrace(progress);
+      } catch {
+        // A trace read can fail independently of the active chat request.
+      } finally {
+        fetching = false;
+      }
+    }, 5000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [loading, sessionId]);
+
   async function handleSend() {
     if (!input.trim() || loading) return;
 
     const userMessage = input.trim();
     const isNewSession = !sessionId;
+    const turnSession = sessionId ?? (onEks ? crypto.randomUUID() : undefined);
+    if (turnSession) setSessionId(turnSession);
+    setElapsed(0);
     setInput("");
     setErrorMsg(null);
     setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
@@ -151,7 +177,7 @@ export default function ChatPage() {
       const response: ChatResponse = await sendChat({
         userId: selectedUser.id,
         message: userMessage,
-        sessionId: sessionId ?? undefined,
+        sessionId: turnSession,
         model: model || undefined,
       });
 
@@ -267,7 +293,7 @@ export default function ChatPage() {
             </select>
           </label>
           {model && <p>Bedrock global inference sends chat and tool data to AWS. Use sample data only.</p>}
-          {!model && process.env.NEXT_PUBLIC_MARA_LOCAL === "eks" && <p>Qwen runs on AWS. Use sample data only.</p>}
+          {!model && onEks && <p>Qwen runs on EC2 and can take several minutes. Use sample data only.</p>}
           {sessionId && <p>Start a new chat to switch models.</p>}
         </div>}
         {errorMsg && (
@@ -367,7 +393,15 @@ export default function ChatPage() {
                 )}
             </div>
           ))}
-          {loading && <div className="my-4"><Spinner size={16} description="Checking your preferences and the catalog…" direction="horizontal" /></div>}
+          {loading && <div className="my-4">
+            <Spinner size={16} direction="horizontal" description={onEks && elapsed > 0
+              ? `${model ? models[model] : "Qwen on EC2"} · ${elapsed}s elapsed · ${traceCount} tool calls in this chat`
+              : "Checking your preferences and the catalog…"} />
+            {onEks && elapsed >= 30 && <p className="mt-3 text-sm">
+              You can <a className="underline" href="/chat" target="_blank" rel="noopener">open a new chat</a> while this runs.
+              Check Chat history for the saved reply.
+            </p>}
+          </div>}
         </div>
         <div className="composer">
           <div>

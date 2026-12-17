@@ -71,11 +71,8 @@ async def _run_planner(input_text: str, user_id: str, session_id: str) -> str:
     just the latest message. (A fresh session per turn would drop that
     ``context_id`` and the Planner would start over every time.)
 
-    RemoteA2aAgent swallows A2A-level failures (e.g. the planner service being
-    unreachable) into an ``Event.error_message`` instead of raising, so we
-    re-raise here — otherwise a downed specialist would silently produce a
-    generic reply while the caller's except block (and therefore
-    ``fail_agent_state``) never runs.
+    RemoteA2aAgent can report failures through the event error or the A2A
+    task status. Raise here so the caller records a failed turn.
     """
     final: str | None = None
     last_error: str | None = None
@@ -86,10 +83,11 @@ async def _run_planner(input_text: str, user_id: str, session_id: str) -> str:
     ):
         if event.error_message:
             last_error = event.error_message
-            # A failure payload can still carry text (ADK wraps the exception
-            # message into the A2A task status). Never surface that as the answer
-            # — fall through to the clean failure reply below.
             continue
+        # ADK can put exception text in a failed task's final message.
+        match event.custom_metadata:
+            case {"a2a:response": {"status": {"state": "TASK_STATE_FAILED"}}}:
+                raise RuntimeError("Remote planner task failed.")
         if event.is_final_response() and event.content and event.content.parts:
             text = event.content.parts[0].text
             if text and text.strip():
