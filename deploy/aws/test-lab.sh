@@ -17,6 +17,7 @@ case "$*" in
   *"describe-stack-events --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
     echo '{"StackEvents":[{"LogicalResourceId":"Other","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"Resource creation cancelled"},{"LogicalResourceId":"Workers","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"missing iam:GetRole"}]}' ;;
   *"describe-stacks"*) echo test-stack ;;
+  *"ec2 describe-instance-types --instance-types m7i-flex.large"*) echo False ;;
   *) echo "Unexpected AWS operation" >> "$HOME/unsafe"; exit 1 ;;
 esac
 MOCK
@@ -41,6 +42,9 @@ grep -q 'Workers.*missing iam:GetRole' "$tmp/output"
 ! grep -q 'Resource creation cancelled' "$tmp/output" || exit 1
 OLD_STATUS=CREATE_IN_PROGRESS expect_block 'CREATE_IN_PROGRESS' up
 expect_block 'mara-access' up
+ROLE_ERROR=NoSuchEntity expect_block 'Free Tier' up
+grep -Fq 'InstanceTypes: [m7i-flex.large]' deploy/aws/lab.yaml
+grep -Fq 'ec2:InstanceType: m7i-flex.large' deploy/aws/access.yaml
 test -s "$state/stack-id"
 test ! -e "$tmp/unsafe"
 echo "Role, stack identity, rollback reporting and retry guards passed."

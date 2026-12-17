@@ -364,7 +364,7 @@ Resources:
                 Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
                 Condition:
                   StringEquals:
-                    ec2:InstanceType: m6i.xlarge
+                    ec2:InstanceType: m7i-flex.large
                     aws:RequestTag/Project: mara-lab
                   ForAnyValue:StringEquals:
                     aws:CalledVia: cloudformation.amazonaws.com

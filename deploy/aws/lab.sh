@@ -112,9 +112,10 @@ case "$1" in
       [[ $status == DELETE_COMPLETE ]] || die "Previous stack is $status. Check $0 status."
     fi
     check_worker_role
+    [[ "$(aws ec2 describe-instance-types --instance-types m7i-flex.large --query 'InstanceTypes[0].FreeTierEligible' --output text)" == True ]] || die "Could not verify Free Tier eligibility for m7i-flex.large. No stack created."
     ensure_images
     cidr=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com | python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.stdin.read().strip()); assert a.is_global; print(str(a)+"/32")')
-    [[ "$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text | cut -d. -f1)" -ge 16 ]] || die "Insufficient EC2 quota."
+    [[ "$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text | cut -d. -f1)" -ge 8 ]] || die "Need 8 Standard On-Demand vCPUs for up to four workers."
     [[ "$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running --query 'length(Reservations[].Instances[])' --output text)" == 0 ]] || die "Existing instances detected. Recheck available vCPUs manually."
     [[ $(aws eks list-clusters --query "length(clusters[?@=='mara-lab'])" --output text) == 0 ]] || die "MARA cluster already exists."
     [[ $(aws ec2 describe-vpcs --filters Name=tag:Project,Values=mara-lab --query 'length(Vpcs)' --output text) == 0 ]] || die "MARA network already exists."

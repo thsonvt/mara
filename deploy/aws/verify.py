@@ -47,7 +47,12 @@ for name in sorted(targets):
     print(name, hpa["minReplicas"], "to", hpa["maxReplicas"], "replicas", resource["target"])
 assert "replicas" not in objects["Deployment", "qwen"]["spec"]
 qwen = objects["Deployment", "qwen"]["spec"]["template"]["spec"]
-args = qwen["containers"][0]["args"]
+inference = qwen["containers"][0]
+# A 2-vCPU worker also hosts Kubernetes services and an agent.
+assert inference["resources"]["requests"] == {"cpu": "1", "memory": "5Gi"}
+assert inference["resources"]["limits"] == {"cpu": "1500m", "memory": "6Gi"}
+args = inference["args"]
+assert args[args.index("--threads") + 1] == "2"
 assert int(args[args.index("--parallel") + 1]) > 0 and "--metrics" in args
 assert qwen["topologySpreadConstraints"][0]["topologyKey"] == "kubernetes.io/hostname"
 scaled = objects["ScaledObject", "qwen"]["spec"]

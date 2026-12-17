@@ -122,7 +122,7 @@ Resources:
       NodegroupName: mara-lab-workers
       NodeRole: !ImportValue MaraLabNodeRoleArn
       AmiType: AL2023_x86_64_STANDARD
-      InstanceTypes: [m6i.xlarge]
+      InstanceTypes: [m7i-flex.large]
       CapacityType: ON_DEMAND
       ScalingConfig:
         MinSize: 3

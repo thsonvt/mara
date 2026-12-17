@@ -117,12 +117,13 @@ spec:
             requests: {cpu: 500m, memory: 1536Mi}
           {{- else }}
           image: {{ required "Set qwenImage" $.Values.qwenImage | quote }}
-          args: ["--model", "/model.gguf", "--alias", "qwen3-4b-local", "--host", "0.0.0.0", "--port", "18383", "--ctx-size", "16384", "--parallel", {{ $.Values.qwen.slots | quote }}, "--threads", "3", "--jinja", "--metrics"]
+          args: ["--model", "/model.gguf", "--alias", "qwen3-4b-local", "--host", "0.0.0.0", "--port", "18383", "--ctx-size", "16384", "--parallel", {{ $.Values.qwen.slots | quote }}, "--threads", "2", "--jinja", "--metrics"]
           readinessProbe:
             httpGet: {path: /health, port: http}
             timeoutSeconds: 5
           resources:
-            requests: {cpu: "2", memory: 5Gi}
-            limits: {cpu: "3", memory: 8Gi}
+            # Leave room for an agent and system pods on a 2-vCPU, 8-GiB worker.
+            requests: {cpu: "1", memory: 5Gi}
+            limits: {cpu: 1500m, memory: 6Gi}
           {{- end }}
 {{ end }}
