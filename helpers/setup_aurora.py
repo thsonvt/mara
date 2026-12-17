@@ -11,6 +11,22 @@ HERE = Path(__file__).resolve().parent
 SERVICES = ("Orchestrator", "Planner", "Product", "Profile")
 
 
+def verify_staging(cluster):
+    if (cluster.get("Status") != "available"
+            or cluster.get("VPCNetworkingEnabled") is not True
+            or cluster.get("InternetAccessGatewayEnabled") is not False
+            or not cluster.get("StorageEncrypted")):
+        raise SystemExit("Staging must be available, encrypted and private before setup")
+
+
+def create_staging_database(api):
+    # Express creates only postgres. CREATE DATABASE must run outside the schema transaction.
+    api.target["database"] = "postgres"
+    if not api.execute("SELECT datname FROM pg_database WHERE datname = 'mara'"):
+        api.execute("CREATE DATABASE mara")
+    api.target["database"] = "mara"
+
+
 def initialize(run, passwords, *, environment):
     # The transaction lock serializes schema checks and seeding across operators.
     run("SELECT pg_advisory_xact_lock(827143)")
@@ -69,6 +85,11 @@ def main():
     outputs = {item["OutputKey"]: item["OutputValue"] for item in stack["Outputs"]}
     if outputs["ClusterArn"] != f"arn:aws:rds:ap-southeast-1:{args.account}:cluster:{stack_name}":
         raise SystemExit("Unexpected Aurora cluster")
+    if args.environment == "staging":
+        cluster = session.client("rds").describe_db_clusters(DBClusterIdentifier=stack_name)["DBClusters"][0]
+        verify_staging(cluster)
+        if not cluster.get("HttpEndpointEnabled") or not outputs.get("AdminSecretArn"):
+            raise SystemExit("Verify networking and update StagingDataAccess to private before setup")
     secrets = session.client("secretsmanager")
     passwords = {}
     for service in SERVICES:
@@ -77,6 +98,8 @@ def main():
             raise SystemExit("Unexpected service username")
         passwords[service] = secret["password"]
     api = DataAPI(outputs["ClusterArn"], outputs["AdminSecretArn"])
+    if args.environment == "staging":
+        create_staging_database(api)
     api.execute("SELECT 1 AS ready")
     tx = api.client.begin_transaction(**api.target)["transactionId"]
     target = {"resourceArn": outputs["ClusterArn"], "secretArn": outputs["AdminSecretArn"], "transactionId": tx}

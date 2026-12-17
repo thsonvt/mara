@@ -12,7 +12,7 @@ from app.common import aurora
 from app.common.data_api import DataAPI
 from fastapi.testclient import TestClient
 from google.adk.events.event import Event
-from setup_aurora import SERVICES, initialize
+from setup_aurora import SERVICES, create_staging_database, initialize, verify_staging
 
 
 class LocalSQL:
@@ -65,6 +65,19 @@ def exercise(sql):
     from app.services import orchestrator as api
 
     assert api.db is aurora
+    private = {"Status": "available", "VPCNetworkingEnabled": True,
+               "InternetAccessGatewayEnabled": False, "StorageEncrypted": True}
+    verify_staging(private)
+    for changed in ({"InternetAccessGatewayEnabled": True}, {"VPCNetworkingEnabled": False},
+                    {"Status": "modifying"}, {"InternetAccessGatewayEnabled": None}):
+        try:
+            verify_staging({**private, **changed})
+        except SystemExit:
+            continue
+        raise AssertionError("An unverified network must block staging setup")
+    for _ in range(2):
+        create_staging_database(aurora._api())
+        assert aurora._api().target["database"] == "mara"
     run = aurora.query
     for environment in ("production", "staging", "staging"):
         run("BEGIN")

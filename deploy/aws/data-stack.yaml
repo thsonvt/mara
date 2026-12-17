@@ -98,14 +98,14 @@ Resources:
     UpdateReplacePolicy: Snapshot
     Properties:
       DBClusterIdentifier: !Ref 'AWS::StackName'
-      DatabaseName: mara
+      DatabaseName: !If [IsStaging, !Ref 'AWS::NoValue', mara]
       Engine: aurora-postgresql
       EngineVersion: !If [IsStaging, !Ref 'AWS::NoValue', !Ref EngineVersion]
       WithExpressConfiguration: !If [IsStaging, true, !Ref 'AWS::NoValue']
       EnableVPCNetworking: !If [IsStaging, true, !Ref 'AWS::NoValue']
       EnableInternetAccessGateway: !If [IsStaging, false, !Ref 'AWS::NoValue']
       EnableHttpEndpoint: !If [DataAccess, true, !Ref 'AWS::NoValue']
-      MasterUsername: mara_admin
+      MasterUsername: !If [IsStaging, !Ref 'AWS::NoValue', mara_admin]
       ManageMasterUserPassword: !If [DataAccess, true, !Ref 'AWS::NoValue']
       MasterUserAuthenticationType: !If [IsStaging, !If [DataAccess, password, !Ref 'AWS::NoValue'], !Ref 'AWS::NoValue']
       DBSubnetGroupName: !Ref Subnets
