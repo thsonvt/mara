@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 export AWS_PROFILE=mara-lab AWS_REGION=ap-southeast-1 AWS_DEFAULT_REGION=ap-southeast-1 AWS_PAGER=''
 STACK=mara-lab
 TAG=$(git rev-parse --short=12 HEAD)
-usage() { echo "Usage: $0 [check|build|status|up|release|connect|down]"; }
+usage() { echo "Usage: $0 [check|build|preflight|status|up|release|connect|down]"; }
 die() { echo "$*" >&2; exit 1; }
 
 check() {
@@ -53,7 +53,7 @@ build() (
 case "${1:-check}" in
   check) check; exit ;;
   build) require_clean; build; exit ;;
-  status|up|release|connect|down) ;;
+  preflight|status|up|release|connect|down) ;;
   *) usage; exit 2 ;;
 esac
 
@@ -103,7 +103,7 @@ case "$1" in
       creation_failures "$id"
     fi
     exit ;;
-  up)
+  preflight|up)
     previous=""
     if [[ -e "$state/stack-id" ]]; then
       previous=$(cat "$state/stack-id")
@@ -112,18 +112,26 @@ case "$1" in
       [[ $status == DELETE_COMPLETE ]] || die "Previous stack is $status. Check $0 status."
     fi
     check_worker_role
-    [[ "$(aws ec2 describe-instance-types --instance-types m7i-flex.large --query 'InstanceTypes[0].FreeTierEligible' --output text)" == True ]] || die "Could not verify Free Tier eligibility for m7i-flex.large. No stack created."
-    ensure_images
-    cidr=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com | python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.stdin.read().strip()); assert a.is_global; print(str(a)+"/32")')
+    # Read the same regional export that CloudFormation uses for the node group.
+    exports=$(aws cloudformation list-exports --output text --query "Exports[?starts_with(ExportingStackId, 'arn:aws:cloudformation:$AWS_REGION:$account:stack/mara-access/')].[Name,Value]")
+    worker=$(awk '$1=="MaraLabWorkerInstanceType" {print $2}' <<< "$exports")
+    [[ -n $worker ]] || die "Missing MaraLabWorkerInstanceType. Update mara-access with deploy/aws/access.yaml and wait for UPDATE_COMPLETE. No stack created."
+    for role in Cluster Node Gateway Storage Autoscaler Execution; do
+      grep -q "^MaraLab${role}RoleArn[[:space:]]" <<< "$exports" || die "Missing MaraLab${role}RoleArn. Check mara-access."
+    done
+    [[ "$(aws ec2 describe-instance-types --instance-types "$worker" --query 'InstanceTypes[0].FreeTierEligible' --output text)" == True ]] || die "Could not verify Free Tier eligibility for $worker. No stack created."
     [[ "$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text | cut -d. -f1)" -ge 8 ]] || die "Need 8 Standard On-Demand vCPUs for up to four workers."
     [[ "$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running --query 'length(Reservations[].Instances[])' --output text)" == 0 ]] || die "Existing instances detected. Recheck available vCPUs manually."
     [[ $(aws eks list-clusters --query "length(clusters[?@=='mara-lab'])" --output text) == 0 ]] || die "MARA cluster already exists."
     [[ $(aws ec2 describe-vpcs --filters Name=tag:Project,Values=mara-lab --query 'length(Vpcs)' --output text) == 0 ]] || die "MARA network already exists."
     [[ $(aws ecr describe-repositories --query "length(repositories[?starts_with(repositoryName, 'mara-lab/')])" --output text) == 0 ]] || die "MARA repositories already exist."
-    [[ $(aws cloudformation list-exports --query "length(Exports[?starts_with(Name, 'MaraLab')])" --output text) == 6 ]] || die "Check the mara-access stack."
+    echo "AWS preflight passed in $AWS_REGION. Three $worker workers, maximum four. Free Tier eligibility verified. Check remaining credits separately."
+    if [[ $1 == preflight ]]; then exit 0; fi
+    ensure_images
+    cidr=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com | python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.stdin.read().strip()); assert a.is_global; print(str(a)+"/32")')
     umask 077
     mkdir -p "$state"
-    echo "Account ending ${account: -4}, Singapore, Kubernetes API restricted to $cidr. Billed until teardown. No automatic deletion."
+    echo "Account ending ${account: -4}, Singapore, Kubernetes API restricted to $cidr. Failed creation triggers deletion. Successful labs consume credits or incur charges until teardown."
     read -r -p 'Type mara-lab to start: ' confirm
     [[ $confirm == "$STACK" ]] || die "Cancelled."
     if [[ -n ${previous:-} ]]; then

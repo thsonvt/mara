@@ -17,7 +17,15 @@ case "$*" in
   *"describe-stack-events --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
     echo '{"StackEvents":[{"LogicalResourceId":"Other","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"Resource creation cancelled"},{"LogicalResourceId":"Workers","ResourceStatus":"CREATE_FAILED","ResourceStatusReason":"missing iam:GetRole"}]}' ;;
   *"describe-stacks"*) echo test-stack ;;
-  *"ec2 describe-instance-types --instance-types m7i-flex.large"*) echo False ;;
+  *"cloudformation list-exports"*)
+    for role in Cluster Node Gateway Storage Autoscaler Execution; do
+      echo "MaraLab${role}RoleArn role"
+    done
+    if [[ -n ${WORKER:-} ]]; then echo "MaraLabWorkerInstanceType $WORKER"; fi ;;
+  *"ec2 describe-instance-types --instance-types m6i.xlarge"*) echo False ;;
+  *"ec2 describe-instance-types --instance-types m7i-flex.large"*) echo True ;;
+  *"service-quotas get-service-quota"*) echo 8 ;;
+  *"ec2 describe-instances"*|*"eks list-clusters"*|*"ec2 describe-vpcs"*|*"ecr describe-repositories"*) echo 0 ;;
   *) echo "Unexpected AWS operation" >> "$HOME/unsafe"; exit 1 ;;
 esac
 MOCK
@@ -42,9 +50,14 @@ grep -q 'Workers.*missing iam:GetRole' "$tmp/output"
 ! grep -q 'Resource creation cancelled' "$tmp/output" || exit 1
 OLD_STATUS=CREATE_IN_PROGRESS expect_block 'CREATE_IN_PROGRESS' up
 expect_block 'mara-access' up
-ROLE_ERROR=NoSuchEntity expect_block 'Free Tier' up
-grep -Fq 'InstanceTypes: [m7i-flex.large]' deploy/aws/lab.yaml
-grep -Fq 'ec2:InstanceType: m7i-flex.large' deploy/aws/access.yaml
+export ROLE_ERROR=NoSuchEntity
+expect_block 'MaraLabWorkerInstanceType' up
+WORKER=m6i.xlarge expect_block 'Free Tier' up
+WORKER=m7i-flex.large ./deploy/aws/lab.sh preflight > "$tmp/output"
+grep -Fq 'm7i-flex.large' "$tmp/output"
+grep -Fq '!ImportValue MaraLabWorkerInstanceType' deploy/aws/lab.yaml
+test "$(grep -Fc '!FindInMap [Lab, Worker, InstanceType]' deploy/aws/access.yaml)" = 2
+grep -Fq 'InstanceType: m7i-flex.large' deploy/aws/access.yaml
 test -s "$state/stack-id"
 test ! -e "$tmp/unsafe"
 echo "Role, stack identity, rollback reporting and retry guards passed."

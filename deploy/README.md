@@ -112,6 +112,8 @@ Use [lab.sh](aws/lab.sh) from the repository root. The default action checks bot
 
 **Before the paid run** review [costs and IAM setup](aws/README.md). Confirm the cluster name and Project tag are unused, all operator tools are installed (AWS CLI, kubectl, jq and curl), the account budget is acceptable and the operator can stay available for cleanup. The CLI session lasts at most one hour. Enter the next MFA code directly in Terminal when needed. The AWS budget alert and the 45-minute creation timeout do not stop a successfully created lab. Set a separate teardown reminder and allow time for deletion.
 
+Run `./deploy/aws/lab.sh preflight` for a read-only readiness check. If the worker export is missing, [update the existing access stack](aws/README.md#updating-an-existing-access-stack) before retrying.
+
 **Only when ready to incur charges**, run the next commands individually. Review the displayed account and IPv4 /32 before confirming `up`. Each command uses the Singapore region and the `mara-lab` profile.
 
 ```sh

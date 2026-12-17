@@ -41,9 +41,12 @@ Expect `assumed-role/MaraLabDeployer/` in the result. Use the same profile for C
 
 ## Updating an existing access stack
 
-If EC2 Auto Scaling rejected the previous worker type as ineligible for Free Tier, wait for the failed `mara-lab` stack to reach `DELETE_COMPLETE`. In Singapore, update the existing **mara-access** stack with [access.yaml](access.yaml) using the administrator session. Review the `LaunchLabWorkers` condition and wait for `UPDATE_COMPLETE` before retrying `lab.sh up`. The script checks the EC2 eligibility flag. Check remaining credits separately in [AWS Billing](https://console.aws.amazon.com/billing/home#/freetier).
+The access stack defines the worker type once in `Mappings.Lab.Worker.InstanceType`. Its IAM launch condition and the `MaraLabWorkerInstanceType` export use that value. The EKS node group imports it. An older access stack can show `UPDATE_COMPLETE` while still missing this export.
 
-If `Workers` failed on `iam:GetRole` for `AWSServiceRoleForAmazonEKSNodegroup`, use the trusted administrator session in Singapore. Select the existing **mara-access** stack, choose **Update stack**, replace the template with [access.yaml](access.yaml), and review the change to the deployment role. The additional statement allows only this service-linked role lookup. Wait for `UPDATE_COMPLETE`. The application stack and the IAM stack have separate lifecycles.
+1. Wait for a failed `mara-lab` to reach `DELETE_COMPLETE`. CloudFormation prevents changes to exports while another stack imports them.
+2. In the Singapore administrator console, select **mara-access → Update stack → Replace existing template** and upload the current [access.yaml](access.yaml). Review the `LaunchLabWorkers` condition, the EKS node group service role lookup and the worker export. Wait for `UPDATE_COMPLETE`.
+3. Run `./deploy/aws/lab.sh preflight` from the repository root. This read-only check uses the deployment role to verify the previous run, role lookup, required exports, EC2 Free Tier eligibility, vCPU quota and resource conflicts. It does not launch instances or guarantee available capacity. Check remaining credits in [AWS Billing](https://console.aws.amazon.com/billing/home#/freetier).
+4. `lab.sh up` repeats the checks before it prompts for confirmation. Failed creation triggers automatic deletion. Run `lab.sh status` to see the original failure using the saved stack ID. A successful run needs explicit teardown.
 
 ## Before creating compute
 
@@ -67,7 +70,7 @@ For an offline schema check with [cfn-lint](https://github.com/aws-cloudformatio
 
 ## Cost and access
 
-Three [Free Tier eligible](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) workers and the control plane use about **US$0.46/hour** before credits. A fourth worker raises that to **US$0.58/hour**. This uses [EKS standard support at US$0.10/hour](https://aws.amazon.com/eks/pricing/) and [Singapore Linux On-Demand pricing](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-southeast-1/index.csv) of US$0.1197/hour per worker in December 2026. At three workers this excludes [public IPv4 addresses](https://aws.amazon.com/vpc/pricing/), [150 GiB of gp3 root disks](https://aws.amazon.com/ebs/pricing/), PVCs, ECR storage, data transfer, logs, Fargate task runtime and Bedrock usage. The workers and EKS accrue charges even with zero traffic.
+For the in-cluster database configuration, estimate **US$0.50/hour** with three workers or **US$0.63/hour** with four before credits. December 2026 Singapore rates include [standard EKS](https://aws.amazon.com/eks/pricing/) at US$0.10/hour, [Linux On-Demand EC2 and gp3](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/ap-southeast-1/index.csv) at US$0.1197 per worker-hour and US$0.096 per GB-month, and [public IPv4](https://aws.amazon.com/vpc/pricing/) at US$0.005 per worker-hour. Assume a 50 GiB root disk per worker, two 10 GiB data volumes and a 730-hour month. ECR, transfers, logging, Fargate checks, Bedrock and external Atlas usage are extra. [Free Tier eligible](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) workers still consume credits while idle.
 
 Each worker has 2 vCPUs and 8 GiB. Qwen requests 1 CPU and 5 GiB with a 1.5 CPU and 6 GiB limit. The three agent roles still use separate workers. Check pod placement and latency under load. The fourth worker provides some headroom, and simultaneous scaling to every configured maximum may leave pods pending.
 

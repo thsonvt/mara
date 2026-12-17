@@ -1,5 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: MARA lab IAM bootstrap for a trusted administrator. Creates only roles and their policies.
+Mappings:
+  Lab:
+    Worker:
+      InstanceType: m7i-flex.large
 Rules:
   SingaporeOnly:
     Assertions:
@@ -364,7 +368,7 @@ Resources:
                 Resource: !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/*'
                 Condition:
                   StringEquals:
-                    ec2:InstanceType: m7i-flex.large
+                    ec2:InstanceType: !FindInMap [Lab, Worker, InstanceType]
                     aws:RequestTag/Project: mara-lab
                   ForAnyValue:StringEquals:
                     aws:CalledVia: cloudformation.amazonaws.com
@@ -471,6 +475,9 @@ Resources:
                   - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/mara-lab/check'
                   - !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/mara-lab/check:*'
 Outputs:
+  WorkerInstanceType:
+    Value: !FindInMap [Lab, Worker, InstanceType]
+    Export: {Name: MaraLabWorkerInstanceType}
   DeployerArn:
     Value: !GetAtt Deployer.Arn
   ClusterRoleArn:
