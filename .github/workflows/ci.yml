@@ -1,0 +1,59 @@
+name: MARA CI
+
+on:
+  push:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      MARA_CHECK_IMAGE: mara-check:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install test tools
+        run: |
+          python3 -m pip install -r backend/requirements.txt
+          pipx install cfn-lint==1.63.0
+      - name: Build and test the EKS backend image
+        run: |
+          docker build -t mara-backend:lab backend
+          docker build -f deploy/aws/backend.Dockerfile -t "$MARA_CHECK_IMAGE" .
+          docker run --rm --network none -e LITELLM_LOCAL_MODEL_COST_MAP "$MARA_CHECK_IMAGE" python -m unittest discover -s tests -v
+      - name: Test migration against local PostgreSQL
+        env:
+          PYTHONPATH: backend
+        run: PATH="$(pg_config --bindir):$PATH" python3 helpers/check_aurora.py
+      - name: Verify lab, release and environment isolation
+        run: |
+          ./deploy/aws/test-lab.sh
+          ./deploy/aws/lab.sh check
+          cfn-lint -r ap-southeast-1 -t deploy/aws/release-stack.yaml
+          python3 -m unittest discover -s deploy/aws -p "test_*.py"
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the EKS frontend image and check types
+        run: |
+          args=(--build-arg NEXT_PUBLIC_MARA_LOCAL=eks --build-arg BACKEND_URL=http://orchestrator:8080)
+          # The build stage runs npm ci and npm run build. Reuse its layers in the final image.
+          docker build "${args[@]}" --target build -t mara-frontend-build:ci frontend
+          docker run --rm --network none mara-frontend-build:ci npx --no-install tsc --noEmit
+          docker build "${args[@]}" -t mara-frontend:ci frontend

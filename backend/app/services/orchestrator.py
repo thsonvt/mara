@@ -144,7 +144,10 @@ app.add_middleware(
 
 @app.get("/api/storage")
 def storage() -> dict[str, str]:
-    return {"backend": config.STORAGE}
+    info = {"backend": config.STORAGE}
+    if config.ENVIRONMENT:
+        info["environment"] = config.ENVIRONMENT
+    return info
 
 
 @app.get("/api/chat/models")

@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 STORAGE = os.environ.get("MARA_STORAGE", "mongodb")
+ENVIRONMENT = os.environ.get("MARA_ENV")
 MONGODB_URI: str = os.environ.get("MONGODB_URI", "")
 MONGODB_DATABASE: str = os.environ.get("MONGODB_DATABASE", "multi-agent-retail-advisor")
 

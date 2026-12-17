@@ -1,0 +1,138 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Persistent MARA release images and GitHub Actions roles. Requires the GitHub OIDC provider in this account.
+
+Rules:
+  SingaporeOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
+        AssertDescription: Deploy the release stack in ap-southeast-1.
+
+Resources:
+  Backend:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: mara-release/backend
+      ImageTagMutability: IMMUTABLE
+  Frontend:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: mara-release/frontend
+      ImageTagMutability: IMMUTABLE
+  Qwen:
+    Type: AWS::ECR::Repository
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: mara-release/qwen
+      ImageTagMutability: IMMUTABLE
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraReleaseBuild
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:thsonvt@843462/mara@1498960625:environment:build
+      Policies:
+        - PolicyName: PublishReleaseImages
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:RequestedRegion: !Ref 'AWS::Region'}
+              - Effect: Allow
+                Action:
+                  - ecr:DescribeImages
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                Resource: [!GetAtt Backend.Arn, !GetAtt Frontend.Arn, !GetAtt Qwen.Arn]
+
+  StagingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraReleaseStaging
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:thsonvt@843462/mara@1498960625:environment:staging
+
+  ProductionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraReleaseProduction
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:thsonvt@843462/mara@1498960625:environment:production
+
+  # The MFA operator grants namespace access separately on each new EKS cluster.
+  DeploymentPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: InspectRelease
+      Roles: [!Ref StagingRole, !Ref ProductionRole]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ecr:DescribeImages
+            Resource: [!GetAtt Backend.Arn, !GetAtt Frontend.Arn, !GetAtt Qwen.Arn]
+          - Effect: Allow
+            Action: eks:DescribeCluster
+            Resource: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
+          - Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/mara-lab/*
+          - Effect: Allow
+            Action: cloudformation:ListExports
+            Resource: '*'
+            Condition:
+              StringEquals: {aws:RequestedRegion: !Ref 'AWS::Region'}
+
+Outputs:
+  BuildRoleArn:
+    Value: !GetAtt BuildRole.Arn
+  StagingRoleArn:
+    Value: !GetAtt StagingRole.Arn
+  ProductionRoleArn:
+    Value: !GetAtt ProductionRole.Arn
+  BackendRepositoryUri:
+    Value: !GetAtt Backend.RepositoryUri
+  FrontendRepositoryUri:
+    Value: !GetAtt Frontend.RepositoryUri
+  QwenRepositoryUri:
+    Value: !GetAtt Qwen.RepositoryUri
