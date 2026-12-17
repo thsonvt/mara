@@ -8,10 +8,21 @@ Parameters:
     AllowedValues: [staging, production]
   EngineVersion:
     Type: String
-    Description: Singapore Aurora PostgreSQL minor supporting both Data API and zero ACUs.
-    AllowedPattern: '[0-9]+\.[0-9]+(\.[0-9]+)?'
+    Default: ''
+    Description: Production PostgreSQL minor. Express staging uses the AWS default.
+    AllowedPattern: '([0-9]+\.[0-9]+(\.[0-9]+)?)?'
+  StagingDataAccess:
+    Type: String
+    AllowedValues: ['pending', 'private']
+    Default: pending
+    Description: Set private on update only after verifying the Express VPC transition.
 
 Rules:
+  ProductionEngine:
+    RuleCondition: !Equals [!Ref Environment, production]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EngineVersion, '']]
+        AssertDescription: Specify the production engine version.
   MatchStackName:
     Assertions:
       - Assert: !Or
@@ -25,6 +36,8 @@ Rules:
 
 Conditions:
   IsStaging: !Equals [!Ref Environment, staging]
+  IsProduction: !Equals [!Ref Environment, production]
+  DataAccess: !Or [!Condition IsProduction, !Equals [!Ref StagingDataAccess, private]]
 
 Mappings:
   Networks:
@@ -58,11 +71,20 @@ Resources:
       AvailabilityZone: !Select [1, !GetAZs '']
       CidrBlock: !Select [1, !Cidr [!GetAtt Vpc.CidrBlock, 2, 8]]
       Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+  # Express picks the writer's AZ before moving the cluster into the VPC.
+  SubnetC:
+    Type: AWS::EC2::Subnet
+    Condition: IsStaging
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [2, !GetAZs '']
+      CidrBlock: !Select [2, !Cidr [!GetAtt Vpc.CidrBlock, 3, 8]]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
   Subnets:
     Type: AWS::RDS::DBSubnetGroup
     Properties:
       DBSubnetGroupDescription: MARA private database subnets
-      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB, !If [IsStaging, !Ref SubnetC, !Ref 'AWS::NoValue']]
   DatabaseSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -78,15 +100,19 @@ Resources:
       DBClusterIdentifier: !Ref 'AWS::StackName'
       DatabaseName: mara
       Engine: aurora-postgresql
-      EngineVersion: !Ref EngineVersion
-      EnableHttpEndpoint: true
+      EngineVersion: !If [IsStaging, !Ref 'AWS::NoValue', !Ref EngineVersion]
+      WithExpressConfiguration: !If [IsStaging, true, !Ref 'AWS::NoValue']
+      EnableVPCNetworking: !If [IsStaging, true, !Ref 'AWS::NoValue']
+      EnableInternetAccessGateway: !If [IsStaging, false, !Ref 'AWS::NoValue']
+      EnableHttpEndpoint: !If [DataAccess, true, !Ref 'AWS::NoValue']
       MasterUsername: mara_admin
-      ManageMasterUserPassword: true
+      ManageMasterUserPassword: !If [DataAccess, true, !Ref 'AWS::NoValue']
+      MasterUserAuthenticationType: !If [IsStaging, !If [DataAccess, password, !Ref 'AWS::NoValue'], !Ref 'AWS::NoValue']
       DBSubnetGroupName: !Ref Subnets
       VpcSecurityGroupIds: [!GetAtt DatabaseSecurityGroup.GroupId]
-      StorageEncrypted: true
-      # The free-plan staging account rejected seven days on cluster creation.
-      BackupRetentionPeriod: !If [IsStaging, 1, 7]
+      # Express always encrypts and defaults to one day of backup retention.
+      StorageEncrypted: !If [IsStaging, !Ref 'AWS::NoValue', true]
+      BackupRetentionPeriod: !If [IsStaging, !Ref 'AWS::NoValue', 7]
       DeletionProtection: true
       ServerlessV2ScalingConfiguration:
         MinCapacity: 0
@@ -95,6 +121,7 @@ Resources:
       Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
   Writer:
     Type: AWS::RDS::DBInstance
+    Condition: IsProduction
     Properties:
       DBClusterIdentifier: !Ref Cluster
       DBInstanceClass: db.serverless
@@ -151,6 +178,7 @@ Outputs:
     Value: !GetAtt Cluster.DBClusterArn
     Export: {Name: !Sub '${AWS::StackName}-ClusterArn'}
   AdminSecretArn:
+    Condition: DataAccess
     Value: !GetAtt Cluster.MasterUserSecret.SecretArn
     Export: {Name: !Sub '${AWS::StackName}-AdminSecretArn'}
   Fn::ForEach::WorkloadExports:

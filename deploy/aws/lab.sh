@@ -48,7 +48,7 @@ check() {
   if command -v cfn-lint >/dev/null; then
     cfn-lint -r "$AWS_REGION" -t "${templates[@]}"
   else
-    uvx --offline cfn-lint -r "$AWS_REGION" -t "${templates[@]}"
+    uvx --offline --from cfn-lint==1.64.0 cfn-lint -r "$AWS_REGION" -t "${templates[@]}"
   fi
   echo "Offline checks passed. No AWS changes."
 }

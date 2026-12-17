@@ -26,7 +26,7 @@ jobs:
       - name: Install test tools
         run: |
           python3 -m pip install -r backend/requirements.txt
-          pipx install cfn-lint==1.63.0
+          pipx install cfn-lint==1.64.0
       - name: Build and test the EKS backend image
         run: |
           docker build -t mara-backend:lab backend
