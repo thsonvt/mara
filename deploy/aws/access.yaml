@@ -226,6 +226,10 @@ Resources:
                   - !GetAtt StorageRole.Arn
                   - !GetAtt GatewayRole.Arn
                   - !GetAtt AutoscalerRole.Arn
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraDataOrchestratorRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraDataPlannerRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraDataProductRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraDataProfileRole
                 Condition:
                   StringEquals:
                     iam:PassedToService: [eks.amazonaws.com, pods.eks.amazonaws.com]

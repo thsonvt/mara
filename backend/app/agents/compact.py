@@ -1,4 +1,4 @@
-"""Bound CPU Qwen work on direct gear searches. Keep real A2A calls and Atlas audits."""
+"""Bound CPU Qwen work on direct gear searches. Keep real A2A calls and tool audits."""
 from __future__ import annotations
 
 import json
@@ -85,7 +85,7 @@ def planner(profile, product):
         raw = await product.run_async(args={"request": "mara-search " + match[2]}, tool_context=callback_context)
         rows = json.loads(raw)
         if not isinstance(rows, list):
-            raise RuntimeError("Catalog search failed")
+            raise TypeError("Catalog search failed")
         if not rows:
             return _reply("I couldn't find a match in the catalog. Try a different size or budget.")
         choices = [f"{i}. {r['name']} ${r['price']:.2f} {r['rating']}/5" for i, r in enumerate(rows, 1)]
@@ -97,7 +97,7 @@ def planner(profile, product):
         )
         ranking = result.choices[0].message.content or ""
         order = dict.fromkeys(int(n) - 1 for n in re.findall(r"\b[1-5]\b", ranking) if int(n) <= len(rows))
-        count = 1 if re.search(r"\b(best|one|single)\b", match[2], re.I) else 3
+        count = 1 if re.search(r"\b(best|one|single)\b", match[2], re.IGNORECASE) else 3
         picks = [rows[i] for i in (list(order) or range(len(rows)))][:count]
         return _reply("\n\n".join(f"**{p['name']}** — ${p['price']:.2f}\n\n{p['description']}" for p in picks))
     return lookup

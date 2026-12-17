@@ -3,6 +3,7 @@ access.yaml
 lab.yaml
 check.yaml
 cloudwatch.yaml
+data-stack.yaml
 autoscaler.yaml
 queue.test.yaml
 MaraLabPreflight.json

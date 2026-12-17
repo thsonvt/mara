@@ -2,6 +2,11 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: Disposable MARA lab with EKS on EC2, an idle ECS cluster and private images.
 
 Parameters:
+  AuroraEnabled:
+    Type: String
+    AllowedValues: ['yes', 'no']
+    Default: 'no'
+    Description: Associate the four MARA service accounts with roles from the persistent data stack.
   BootstrapWorkers:
     Type: String
     AllowedValues: ['yes', 'no']
@@ -19,6 +24,7 @@ Rules:
         AssertDescription: Deploy the lab in ap-southeast-1.
 
 Conditions:
+  UseAurora: !Equals [!Ref AuroraEnabled, 'yes']
   CreatingWorkers: !Equals [!Ref BootstrapWorkers, 'yes']
 
 Resources:
@@ -180,6 +186,43 @@ Resources:
       Namespace: mara
       ServiceAccount: mara-gateway
       RoleArn: !ImportValue MaraLabGatewayRoleArn
+
+  OrchestratorIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: mara
+      ServiceAccount: mara-orchestrator
+      RoleArn: !ImportValue MaraDataOrchestratorRoleArn
+  PlannerIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: mara
+      ServiceAccount: mara-planner
+      RoleArn: !ImportValue MaraDataPlannerRoleArn
+  ProductIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: mara
+      ServiceAccount: mara-product
+      RoleArn: !ImportValue MaraDataProductRoleArn
+  ProfileIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: mara
+      ServiceAccount: mara-profile
+      RoleArn: !ImportValue MaraDataProfileRoleArn
 
   EcsCluster:
     Type: AWS::ECS::Cluster

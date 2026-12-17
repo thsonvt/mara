@@ -11,10 +11,14 @@ die() { echo "$*" >&2; exit 1; }
 check() {
   local mode extra
   local opts templates
-  for mode in local atlas inference; do
+  for mode in local atlas aurora inference; do
     extra=""
     if [[ $mode == atlas ]]; then extra="--atlas"; fi
     opts=(--set "backendImage=backend,frontendImage=frontend,qwenImage=qwen,mongodbMode=$mode" --set-file routes=litellm.yaml)
+    if [[ $mode == aurora ]]; then
+      opts+=(--set-string "aurora.clusterArn=cluster,aurora.secretArns.orchestrator=orchestrator,aurora.secretArns.planner=planner,aurora.secretArns.profile=profile,aurora.secretArns.product=product")
+      extra="--aurora"
+    fi
     if [[ $mode == inference ]]; then
       opts=(--set "qwenImage=qwen,mongodbMode=atlas,inferenceOnly=true")
       extra="--inference"
@@ -24,7 +28,7 @@ check() {
       docker run --rm -i --network none -v "$PWD/deploy/aws/verify.py:/verify.py:ro" \
         "${MARA_CHECK_IMAGE:-mara-backend:local}" python /verify.py $extra
   done
-  templates=(deploy/aws/{access,lab,check,cloudwatch}.yaml)
+  templates=(deploy/aws/{access,lab,check,cloudwatch,data-stack}.yaml)
   if command -v cfn-lint >/dev/null; then
     cfn-lint -r "$AWS_REGION" -t "${templates[@]}"
   else
@@ -62,6 +66,18 @@ case "${1:-check}" in
   *) usage; exit 2 ;;
 esac
 
+MONGODB_MODE=${MONGODB_MODE:-local}
+aurora=no
+if [[ $1 == up || $1 == preflight || $1 == release || $1 == inference ]]; then
+  case "$MONGODB_MODE" in
+    local|atlas) ;;
+    aurora)
+      [[ $1 != inference ]] || die "Release Aurora directly with MONGODB_MODE=aurora $0 release."
+      aurora=yes ;;
+    *) die 'MONGODB_MODE must be local, atlas or aurora.' ;;
+  esac
+  if [[ $1 == inference ]]; then MONGODB_MODE=atlas; fi
+fi
 account=$(aws sts get-caller-identity --profile default --query Account --output text)
 caller=$(aws sts get-caller-identity --query Arn --output text)
 [[ $caller == "arn:aws:sts::$account:assumed-role/MaraLabDeployer/"* ]] || die "Expected the MFA deployment role in the default account."
@@ -74,6 +90,24 @@ verify_stack() {
   local active
   active=$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackId' --output text)
   [[ -s "$state/stack-id" && "$active" == "$(cat "$state/stack-id")" ]] || die "Stack ID differs from this lab run."
+  if [[ -s "$state/check-id" ]]; then
+    [[ $(cat "$state/check-id") == "arn:aws:cloudformation:$AWS_REGION:$account:stack/$STACK-check/"* ]] || die 'Unexpected check stack ID.'
+  fi
+}
+helm_mode="mongodbMode=$MONGODB_MODE"
+load_aurora() {
+  local exports cluster role secret key
+  exports=$(aws cloudformation list-exports --output text --query "Exports[?starts_with(ExportingStackId, 'arn:aws:cloudformation:$AWS_REGION:$account:stack/mara-data/')].[Name,Value]")
+  cluster=$(awk '$1=="MaraDataClusterArn" {print $2}' <<< "$exports")
+  [[ $cluster =~ ^arn:aws:rds:$AWS_REGION:$account:cluster:[a-zA-Z0-9-]+$ ]] || die 'Missing or invalid MaraDataClusterArn. Check mara-data.'
+  helm_mode+=",aurora.clusterArn=$cluster"
+  for role in Orchestrator Planner Profile Product; do
+    grep -q "^MaraData${role}RoleArn[[:space:]]" <<< "$exports" || die "Missing MaraData${role}RoleArn. Check mara-data."
+    secret=$(awk -v name="MaraData${role}SecretArn" '$1==name {print $2}' <<< "$exports")
+    [[ $secret =~ ^arn:aws:secretsmanager:$AWS_REGION:$account:secret:[a-zA-Z0-9_./+=@-]+$ ]] || die "Missing or invalid MaraData${role}SecretArn. Check mara-data."
+    key=$(tr '[:upper:]' '[:lower:]' <<< "$role")
+    helm_mode+=",aurora.secretArns.$key=$secret"
+  done
 }
 creation_failures() {
   aws cloudformation describe-stack-events --stack-name "$1" --output json |
@@ -117,6 +151,7 @@ case "$1" in
       [[ $status == DELETE_COMPLETE ]] || die "Previous stack is $status. Check $0 status."
     fi
     check_worker_role
+    if [[ $aurora == yes ]]; then load_aurora; fi
     # Read the same regional export that CloudFormation uses for the node group.
     exports=$(aws cloudformation list-exports --output text --query "Exports[?starts_with(ExportingStackId, 'arn:aws:cloudformation:$AWS_REGION:$account:stack/mara-access/')].[Name,Value]")
     worker=$(awk '$1=="MaraLabWorkerInstanceType" {print $2}' <<< "$exports")
@@ -130,7 +165,7 @@ case "$1" in
     [[ $(aws eks list-clusters --query "length(clusters[?@=='mara-lab'])" --output text) == 0 ]] || die "MARA cluster already exists."
     [[ $(aws ec2 describe-vpcs --filters Name=tag:Project,Values=mara-lab --query 'length(Vpcs)' --output text) == 0 ]] || die "MARA network already exists."
     [[ $(aws ecr describe-repositories --query "length(repositories[?starts_with(repositoryName, 'mara-lab/')])" --output text) == 0 ]] || die "MARA repositories already exist."
-    echo "AWS preflight passed in $AWS_REGION. Three $worker workers, maximum four. Free Tier eligibility verified. Check remaining credits separately."
+    echo "AWS preflight passed in $AWS_REGION ($MONGODB_MODE). Three $worker workers, maximum four. Free Tier eligibility verified. Check remaining credits separately."
     if [[ $1 == preflight ]]; then exit 0; fi
     ensure_images
     cidr=$(curl -4fsS --max-time 10 https://checkip.amazonaws.com | python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.stdin.read().strip()); assert a.is_global; print(str(a)+"/32")')
@@ -143,10 +178,10 @@ case "$1" in
       mv "$state" "$state-closed-$(date +%s)"
       mkdir "$state"
     fi
-    id=$(aws cloudformation create-stack --stack-name "$STACK" --template-body file://deploy/aws/lab.yaml --parameters "ParameterKey=OperatorCidr,ParameterValue=$cidr" --on-failure DELETE --timeout-in-minutes 45 --query StackId --output text)
+    id=$(aws cloudformation create-stack --stack-name "$STACK" --template-body file://deploy/aws/lab.yaml --parameters "ParameterKey=OperatorCidr,ParameterValue=$cidr" "ParameterKey=AuroraEnabled,ParameterValue=$aurora" --on-failure DELETE --timeout-in-minutes 45 --query StackId --output text)
     printf '%s\n' "$id" > "$state/stack-id"
     wait_for_creation "$id"
-    aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --parameter-overrides BootstrapWorkers=no "OperatorCidr=$cidr" --no-fail-on-empty-changeset
+    aws cloudformation deploy --stack-name "$STACK" --template-file deploy/aws/lab.yaml --parameter-overrides BootstrapWorkers=no "OperatorCidr=$cidr" "AuroraEnabled=$aurora" --no-fail-on-empty-changeset
     aws eks update-kubeconfig --name "$STACK" --kubeconfig "$KUBECONFIG"
     kubectl get nodes
     echo "Lab kubeconfig: $KUBECONFIG"
@@ -156,7 +191,7 @@ delete_base() {
   aws cloudformation delete-stack --stack-name "$(cat "$state/stack-id")"
   aws cloudformation wait stack-delete-complete --stack-name "$(cat "$state/stack-id")"
   mv "$state" "$state-closed-$(date +%s)"
-  echo "Removed lab stacks. Verify residual charges, volumes and any external Atlas resources."
+  echo "Removed lab stacks. Verify residual charges, volumes and any external Atlas or Aurora resources."
 }
 verify_stack
 if [[ $1 == down ]]; then
@@ -215,20 +250,17 @@ if [[ $1 == down ]]; then
   exit
 fi
 
-ensure_images
-if [[ $1 == inference ]]; then MONGODB_MODE=atlas; fi
-MONGODB_MODE=${MONGODB_MODE:-local}
-case "$MONGODB_MODE" in
-  local) ;;
-  atlas)
-    if [[ $1 == release ]]; then
-      kubectl -n mara get secret mara-atlas -o json | jq -e '.data | [.orchestrator,.planner,.profile,.product] | all(type=="string" and length>0)' >/dev/null || die "Supply all four mara-atlas keys before release."
-    fi ;;
-  *) die 'MONGODB_MODE must be local or atlas.' ;;
-esac
+enabled=$(aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Parameters[?ParameterKey=='AuroraEnabled'].ParameterValue | [0]" --output text)
+[[ $enabled == "$aurora" || ( $enabled == None && $aurora == no ) ]] || die "AuroraEnabled differs from the requested database. Check MONGODB_MODE and the lab stack."
 if [[ -e "$state/release" ]]; then
   [[ "$(cat "$state/release")" == "$TAG:$MONGODB_MODE" ]] || die "Release or database mode differs. Review this lab before continuing."
-else
+fi
+if [[ $aurora == yes ]]; then load_aurora; fi
+if [[ $MONGODB_MODE == atlas && $1 == release ]]; then
+  kubectl -n mara get secret mara-atlas -o json | jq -e '.data | [.orchestrator,.planner,.profile,.product] | all(type=="string" and length>0)' >/dev/null || die "Supply all four mara-atlas keys before release."
+fi
+ensure_images
+if [[ ! -e "$state/release" ]]; then
   printf '%s\n' "$TAG:$MONGODB_MODE" > "$state/release"
 fi
 
@@ -297,7 +329,7 @@ for name, fields in {
     print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":name},"stringData":fields}))
 PY
 fi
-helm upgrade --install mara deploy/aws -n mara --reset-values --set-file routes=litellm.yaml --set-string mongodbMode="$MONGODB_MODE",backendImage="$BACKEND@$BACKEND_DIGEST",frontendImage="$FRONTEND@$FRONTEND_DIGEST",qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 15m
+helm upgrade --install mara deploy/aws -n mara --reset-values --set-file routes=litellm.yaml --set-string "$helm_mode,backendImage=$BACKEND@$BACKEND_DIGEST,frontendImage=$FRONTEND@$FRONTEND_DIGEST,qwenImage=$QWEN@$QWEN_DIGEST" --wait --timeout 15m
 kubectl -n mara get secret mara-agent-keys -o json | kubectl -n mara exec -i deployment/litellm -- python -c '
 import base64, hashlib, json, os, sys, urllib.request
 keys = json.load(sys.stdin)["data"]
@@ -323,6 +355,24 @@ if [ "$MONGODB_MODE" = local ]; then
     if kubectl -n mara exec deployment/orchestrator -- python -m helpers.check_local; then break; fi
     [[ $attempt -lt 30 ]] || die "Search index failed to become ready."
     sleep 5
+  done
+elif [[ $aurora == yes ]]; then
+  # Check each Pod Identity once. Periodic SQL probes would prevent auto-pause.
+  for role in orchestrator planner profile product; do
+    deployment=$role
+    if [[ $role != orchestrator ]]; then deployment=$role-agent-service; fi
+    kubectl -n mara exec -i "deployment/$deployment" -- python - "$role" <<'PY'
+import sys
+from app.common.aurora import query
+
+role = sys.argv[1]
+assert query("SELECT current_user AS actor") == [{"actor": "mara_" + role}], role
+if role == "product":
+    assert query("SELECT count(*) AS n FROM products") == [{"n": 135}], "Check the product seed"
+if role == "profile":
+    assert query("SELECT count(*) AS n FROM users") == [{"n": 3}], "Check the user seed"
+print("Verified Aurora access for", role)
+PY
   done
 fi
 kubectl -n mara get pods -o wide

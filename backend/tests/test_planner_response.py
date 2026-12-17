@@ -1,10 +1,9 @@
 import unittest
 from unittest.mock import patch
 
+from app.services import orchestrator
 from google.adk.events import Event
 from google.genai import types
-
-from app.services import orchestrator
 
 
 class PlannerResponseTests(unittest.IsolatedAsyncioTestCase):
@@ -19,7 +18,7 @@ class PlannerResponseTests(unittest.IsolatedAsyncioTestCase):
                 custom_metadata={"a2a:response": {"status": {"state": state}}},
             )
             with self.subTest(state=state), patch.object(orchestrator, "_runner") as runner, \
-                    patch.object(orchestrator, "mongo") as mongo:
+                    patch.object(orchestrator, "db") as mongo:
                 runner.run_async.return_value.__aiter__.return_value = [event]
                 mongo.init_session.return_value = {"user_id": "alice"}
                 mongo.find_tool_invocations.return_value = []

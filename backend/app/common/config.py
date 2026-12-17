@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 # (e.g. in Docker, where env vars come from the compose env_file / environment).
 load_dotenv()
 
-# --- MongoDB (the agentic data plane) ---
+STORAGE = os.environ.get("MARA_STORAGE", "mongodb")
 MONGODB_URI: str = os.environ.get("MONGODB_URI", "")
 MONGODB_DATABASE: str = os.environ.get("MONGODB_DATABASE", "multi-agent-retail-advisor")
 

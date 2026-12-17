@@ -7,12 +7,14 @@ import { Description, InlineCode } from "@leafygreen-ui/typography";
 import { BasicEmptyState } from "@leafygreen-ui/empty-state";
 import { OrderedList, OrderedListItem } from "@leafygreen-ui/ordered-list";
 import WhyMongoDBBanner from "./WhyMongoDBBanner";
+import type { StorageBackend } from "@/app/lib/api";
 import Image from "next/image";
 import { palette } from "@leafygreen-ui/palette";
 
 type DocKey = "session" | "memory" | "products" | "state" | "tools";
 
 interface Props {
+  storage?: StorageBackend;
   session: Record<string, unknown>;
   agentState: Record<string, unknown>;
   memory?: Record<string, unknown>;
@@ -64,6 +66,7 @@ function SectionLabel({ children }: { children: ReactNode }) {
   );
 }
 export function MongoDocViewer({
+  storage,
   session,
   agentState,
   memory = {},
@@ -73,6 +76,12 @@ export function MongoDocViewer({
   onLearnMore,
 }: Props) {
   const [activeDoc, setActiveDoc] = useState<DocKey>("session");
+  const banner = storage === "mongodb" ? whyMongoBanner(onLearnMore) : (
+    <WhyMongoDBBanner title={storage === "aurora" ? "Aurora PostgreSQL Serverless v2" : "Advisor data"}>
+      {storage === "aurora" && "PostgreSQL full-text search finds catalog matches. "}
+      Inspect the session, saved facts, catalog sample, agent state and tool calls as JSON.
+    </WhyMongoDBBanner>
+  );
 
   const docs: Record<DocKey, unknown> = {
     // The model's persisted conversation context is shown as part of the session.
@@ -95,9 +104,9 @@ export function MongoDocViewer({
   if (allEmpty) {
     return (
       <>
-        {whyMongoBanner(onLearnMore)}
+        {banner}
         <BasicEmptyState
-          title="No documents yet"
+          title={storage === "mongodb" ? "No documents yet" : "No records yet"}
           description="Tool invocations will appear here after you get a response"
           graphic={<Image src="/icons/data.png" alt="No invocations" width={150} height={150} style={{ width: 150, height: "auto" }} />}
         />
@@ -107,8 +116,8 @@ export function MongoDocViewer({
 
   return (
     <div>
-      {whyMongoBanner(onLearnMore)}
-      <SectionLabel>Select a MongoDB collection</SectionLabel>
+      {banner}
+      <SectionLabel>{storage === "mongodb" ? "Select a MongoDB collection" : "Select data to inspect"}</SectionLabel>
       <div className="flex gap-1 mb-2 mt-2 flex-wrap">
         {(Object.keys(LABELS) as DocKey[]).map((key) => {
           const isEmpty = !docs[key] || Object.keys(docs[key]).length === 0;
@@ -127,7 +136,7 @@ export function MongoDocViewer({
       </div>
       <div className="relative">
         <div className="absolute top-2 right-2 z-10">
-          <InlineCode>MongoDB Atlas</InlineCode>
+          <InlineCode>{storage === "aurora" ? "Aurora PostgreSQL" : storage === "mongodb" ? "MongoDB Atlas" : "JSON"}</InlineCode>
         </div>
         <div className="overflow-auto">
           <Code language="json" darkMode>

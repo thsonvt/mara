@@ -12,6 +12,7 @@ import WhyMongoDBBanner from "./WhyMongoDBBanner";
 import Image from "next/image";
 
 interface Props {
+  databaseLabel: string;
   invocations: ToolInvocation[];
 }
 
@@ -30,19 +31,18 @@ const TOOL_ICON: Record<string, string> = {
   call_profile_agent: "↗️",
 };
 
-const whyMongoBanner = () => (
-  <WhyMongoDBBanner title="🍃 MongoDB powers this trace">
-    Tool invocations logged to MongoDB{" "}<InlineCode>tool_invocations</InlineCode> collection. Each invocation document includes input, output & latency in ms. The aggregation pipeline joins sessions + agent_state in a single query for instant audit replay.
-  </WhyMongoDBBanner>
-);
-
-export function TracePanel({ invocations }: Props) {
+export function TracePanel({ databaseLabel, invocations }: Props) {
   const [expanded, setExpanded] = useState<number | null>(null);
+  const banner = (
+    <WhyMongoDBBanner title={`${databaseLabel} trace`}>
+      The <InlineCode>tool_invocations</InlineCode> records show each tool call&apos;s input, output, latency and any error for this session.
+    </WhyMongoDBBanner>
+  );
 
   if (invocations.length === 0) {
     return (
       <>
-        {whyMongoBanner()}
+        {banner}
         <BasicEmptyState
           title="No invocations yet"
           description="Tool invocations will appear here after a response"
@@ -54,7 +54,7 @@ export function TracePanel({ invocations }: Props) {
 
   return (
     <div className="space-y-2">
-      {whyMongoBanner()}
+      {banner}
       {invocations.map((inv, idx) => {
         const isExpanded = expanded === idx;
         const badgeVariant = AGENT_BADGE_VARIANT[inv.agent_name] ?? "darkgray";

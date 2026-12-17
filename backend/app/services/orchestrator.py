@@ -4,7 +4,7 @@ Preserves the exact HTTP contract the Next.js frontend depends on
 (``/api/chat``, ``/api/trace``, ``/api/agents``, ``/api/profile``, ``/api/sessions``).
 
 The chat workflow is a faithful port of the Java ``WorkflowOrchestrator``: it does
-the MongoDB bookkeeping (sessions, agent_state) and then delegates to the Planner
+the database bookkeeping (sessions, agent_state) and then delegates to the Planner
 — but now the Planner is reached over **A2A** (RemoteA2aAgent), not in-process.
 Every hop from here on is a real network A2A call:
 
@@ -32,11 +32,11 @@ from google.adk.agents.remote_a2a_agent import (
 from google.adk.runners import Runner
 from google.genai import types
 from pydantic import BaseModel, Field
-from pymongo import DESCENDING
 
-from ..common import config, context, mongo
+from ..common import config, context
 from ..common.a2a import make_session_forwarding_client
-from ..common.session_service import ADK_EVENTS, MongoSessionService
+from ..common.session_service import build_session_service
+from ..common.storage import db
 
 APP_NAME = "retail-advisor"
 
@@ -49,12 +49,12 @@ _remote_planner = RemoteA2aAgent(
     httpx_client=_httpx_client,
     use_legacy=False,
 )
-_session_service = MongoSessionService()
+_session_service = build_session_service()
 _runner = Runner(
     app_name=APP_NAME,
     agent=_remote_planner,
     session_service=_session_service,
-    # The Mongo session service has no session document — a session exists once
+    # The session service stores events — a session exists once
     # it has events — so the Runner must create it on the first turn.
     auto_create_session=True,
 )
@@ -64,7 +64,7 @@ async def _run_planner(input_text: str, user_id: str, session_id: str) -> str:
     """Run the remote Planner via A2A and return its final synthesized text.
 
     One ADK session per conversation, keyed by the same ``session_id`` we persist
-    in MongoDB. The Runner creates it on first use (``auto_create_session``) and
+    in the database. The Runner creates it on first use (``auto_create_session``) and
     reuses it thereafter, which is what makes the chat continuous: the Planner
     keeps its own session, addressed by the A2A ``context_id`` that we replay from
     the previous turn's events — so the model sees the whole conversation, not
@@ -122,7 +122,7 @@ def _clean(doc: dict | None) -> dict:
 
 
 def _iso(value: Any) -> str:
-    return value.isoformat() if isinstance(value, datetime) else ""
+    return value.isoformat() if isinstance(value, datetime) else str(value or "")
 
 
 # --- app -------------------------------------------------------------------
@@ -142,6 +142,11 @@ app.add_middleware(
 )
 
 
+@app.get("/api/storage")
+def storage() -> dict[str, str]:
+    return {"backend": config.STORAGE}
+
+
 @app.get("/api/chat/models")
 def chat_models() -> dict[str, str]:
     return config.BEDROCK_MODELS if config.BEDROCK_ENABLED else {}
@@ -150,12 +155,12 @@ def chat_models() -> dict[str, str]:
 def _begin_chat(session_id: str, req: ChatRequest) -> None:
     if req.model is not None and req.model not in chat_models():
         raise HTTPException(400, "This model is unavailable. Start a new chat.")
-    session = mongo.init_session(session_id, req.userId, req.model)
+    session = db.init_session(session_id, req.userId, req.model)
     if session["user_id"] != req.userId or session.get("model") != req.model:
         raise HTTPException(409, "Start a new chat to change shopper or model.")
-    mongo.append_message(session_id, "user", req.message)
-    mongo.create_agent_state(session_id, "product_advisor")
-    mongo.update_step(session_id, "planning")
+    db.append_message(session_id, "user", req.message)
+    db.create_agent_state(session_id, "product_advisor")
+    db.update_step(session_id, "planning")
 
 
 def _recommended_names(reply: str, calls: list[dict]) -> list[str]:
@@ -194,7 +199,7 @@ def _recommended_names(reply: str, calls: list[dict]) -> list[str]:
         r"trail (?:running )?shoe|trekking poles|sleeping bag|backpack|daypack|headlamp)$"
     )
     positions = {}
-    priced_mentions = {}
+    priced_mentions: dict[int, set[str]] = {}
     for name, full in verified.items():
         if not full:
             continue
@@ -229,12 +234,12 @@ def _recommended_names(reply: str, calls: list[dict]) -> list[str]:
 
 
 def _finish_chat(session_id: str, reply: str, failed: bool) -> ChatResponse:
-    mongo.append_message(session_id, "assistant", reply)
-    calls = mongo.find_tool_invocations(session_id)
+    db.append_message(session_id, "assistant", reply)
+    calls = db.find_tool_invocations(session_id)
     # Don't overwrite a "failed" agent_state with "completed" — the trace
     # endpoint must keep reporting the failure for this run.
     if not failed:
-        mongo.complete_agent_state(
+        db.complete_agent_state(
             session_id,
             {
                 "tool_calls": len(calls),
@@ -252,7 +257,7 @@ async def chat(req: ChatRequest) -> ChatResponse:
     session_id = req.sessionId or str(uuid.uuid4())
     full_input = f"User ID: {req.userId}\nUser message: {req.message}"
 
-    # The synchronous PyMongo bookkeeping runs in a worker thread so it never
+    # The synchronous database bookkeeping runs in a worker thread so it never
     # blocks the asyncio event loop that drives the (awaited) A2A calls.
     await anyio.to_thread.run_sync(_begin_chat, session_id, req)
 
@@ -262,11 +267,11 @@ async def chat(req: ChatRequest) -> ChatResponse:
     model_token = context.model_override.set(req.model)
     failed = False
     try:
-        await anyio.to_thread.run_sync(mongo.update_step, session_id, "executing")
+        await anyio.to_thread.run_sync(db.update_step, session_id, "executing")
         reply = await _run_planner(full_input, req.userId, session_id)
-        await anyio.to_thread.run_sync(mongo.update_step, session_id, "synthesizing")
+        await anyio.to_thread.run_sync(db.update_step, session_id, "synthesizing")
     except Exception as e:  # noqa: BLE001
-        await anyio.to_thread.run_sync(mongo.fail_agent_state, session_id, str(e))
+        await anyio.to_thread.run_sync(db.fail_agent_state, session_id, str(e))
         reply = "I'm sorry, I encountered an issue while processing your request. Please try again."
         failed = True
     finally:
@@ -293,25 +298,19 @@ def _adk_event_view(doc: dict) -> dict:
 
 @app.get("/api/trace/{session_id}")
 def get_trace(session_id: str) -> dict:
-    # The model's own conversation, persisted by MongoSessionService in adk_events
-    # (keyed by the same sessionId as the app transcript).
-    adk_events = list(
-        mongo.col(ADK_EVENTS)
-        .find({"app_name": APP_NAME, "session_id": session_id})
-        .sort("timestamp", 1)
-    )
-    session = _clean(mongo.find_session(session_id))
-    calls = mongo.find_tool_invocations(session_id)
+    session = _clean(db.find_session(session_id))
+    adk_events = db.trace_events(APP_NAME, session["user_id"], session_id) if session else []
+    calls = db.find_tool_invocations(session_id)
     messages = session.get("messages", [])
     last = messages[-1] if messages else {}
     return {
         "session": session,
         "recommendedNames": _recommended_names(last["content"], calls) if last.get("role") == "assistant" else [],
-        "agentState": _clean(mongo.find_agent_state(session_id)),
+        "agentState": _clean(db.find_agent_state(session_id)),
         "toolInvocations": [_clean(t) for t in calls],
         "adkEvents": [_adk_event_view(e) for e in adk_events],
         # A small sample of the catalog, so the "knowledge" collection is visible.
-        "products": [_clean(p) for p in mongo.col(mongo.PRODUCTS).find().limit(3)],
+        "products": [_clean(p) for p in db.sample_products()],
     }
 
 
@@ -372,59 +371,40 @@ def _adapt_card(card: dict) -> dict:
     }
 
 
-def _catalog(query: dict) -> list[dict]:
-    fields = {key: 1 for key in (
-        "name", "brand", "category", "price", "description", "size_options",
-        "rating", "reviews_count", "attributes.eco_friendly", "attributes.waterproof",
-    )}
-    return list(mongo.col(mongo.PRODUCTS).find(query, {"_id": 0, **fields}).sort("name", 1))
-
-
 @app.get("/api/products")
 def products() -> list[dict]:
-    return _catalog({})
+    return db.catalog()
 
 
 @app.get("/api/rain-jackets")
 def rain_jackets() -> list[dict]:
-    return _catalog({"category": "rain_jackets", "attributes.waterproof": True})
+    return db.catalog(rain_only=True)
 
 
 @app.get("/api/profile/{user_id}")
 def get_profile(user_id: str) -> dict:
-    user = mongo.col(mongo.USERS).find_one({"_id": user_id})
-    memory = mongo.col(mongo.USER_MEMORY).find_one({"user_id": user_id})
+    user = db.get_user(user_id)
+    memory = db.get_memory(user_id)
     return {"user": _clean(user), "memory": _clean(memory)}
 
 
 @app.delete("/api/profile/{user_id}/memory", status_code=204)
 def reset_memory(user_id: str) -> Response:
-    mongo.col(mongo.USER_MEMORY).delete_one({"user_id": user_id})
+    db.reset_memory(user_id)
     return Response(status_code=204)
 
 
 @app.get("/api/sessions/user/{user_id}")
 def list_sessions(user_id: str) -> list[dict]:
     result: list[dict] = []
-    cursor = (
-        mongo.col(mongo.SESSIONS)
-        .find({"user_id": user_id})
-        .sort("updated_at", DESCENDING)
-        .limit(20)
-    )
-    for doc in cursor:
-        messages = doc.get("messages") or []
-        preview = ""
-        for msg in messages:
-            if msg.get("role") == "user":
-                content = msg.get("content") or ""
-                preview = content[:120] + "…" if len(content) > 120 else content
-                break
+    for doc in db.list_sessions(user_id):
+        content = doc["preview"] or ""
+        preview = content[:120] + "…" if len(content) > 120 else content
         result.append(
             {
                 "sessionId": doc.get("session_id"),
                 "preview": preview,
-                "messageCount": len(messages),
+                "messageCount": doc["message_count"],
                 "createdAt": _iso(doc.get("created_at")),
                 "updatedAt": _iso(doc.get("updated_at")),
                 "starred": bool(doc.get("starred")),
@@ -435,7 +415,5 @@ def list_sessions(user_id: str) -> list[dict]:
 
 @app.put("/api/sessions/{session_id}/star", status_code=204)
 def star_session(session_id: str, starred: bool) -> Response:
-    mongo.col(mongo.SESSIONS).update_one(
-        {"session_id": session_id}, {"$set": {"starred": starred}}
-    )
+    db.star_session(session_id, starred)
     return Response(status_code=204)

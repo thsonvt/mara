@@ -97,11 +97,8 @@ export function CustomerTab({
   return (
     <div className="pb-6 space-y-1">
       <WhyMongoDBBanner title="Pick a customer to advise">
-        Each profile lives in MongoDB&apos;s{" "}
-        <InlineCode>user_profiles</InlineCode> collection. Switch customers to
-        see how different preferences, expertise levels, and accumulated memory
-        shape the recommendations — same query, different person, different
-        answer.
+        Switch customers and ask the same question to see how preferences,
+        experience and saved facts shape the recommendations.
       </WhyMongoDBBanner>
 
       {/* --- Customer cards --- */}
@@ -208,12 +205,9 @@ export function CustomerTab({
         })}
       </div>
 
-      <Callout variant="tip" title="Why this matters for MongoDB" className="mt-2 mb-2">
-        Customers accumulate memory across sessions — facts like budget
-        constraints, preferred brands, and shoe sizes are written to{" "}
-        <InlineCode>user_memory</InlineCode> automatically by the agents.
-        That&apos;s persistent, evolving context no traditional database handles
-        without custom code.
+      <Callout variant="tip" title="What the advisor remembers" className="mt-2 mb-2">
+        Agents save facts such as budgets, preferred brands and shoe sizes in{" "}
+        <InlineCode>user_memory</InlineCode> for the selected customer across chats.
       </Callout>
       {/* --- Profile detail --- */}
       <SectionLabel>
@@ -226,7 +220,7 @@ export function CustomerTab({
           style={{ borderColor: palette.gray.light2, backgroundColor: palette.gray.light3 }}
         >
           <Description className="font-mono text-xs" style={{ color: palette.gray.dark1 }}>
-            <InlineCode>user_profiles</InlineCode>{" "}
+            <InlineCode>users</InlineCode>{" "}
             <span style={{ color: palette.gray.base }}>{selectedUser.id}</span>
           </Description>
         </div>

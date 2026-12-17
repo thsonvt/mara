@@ -1,0 +1,147 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::LanguageExtensions
+Description: Persistent MARA data stack. Deploy with an administrator separately from the disposable EKS lab.
+
+Parameters:
+  EngineVersion:
+    Type: String
+    Description: Singapore Aurora PostgreSQL minor supporting both Data API and zero ACUs.
+    AllowedPattern: '[0-9]+\.[0-9]+(\.[0-9]+)?'
+
+Rules:
+  SingaporeOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
+        AssertDescription: Deploy the data stack in ap-southeast-1.
+
+Mappings:
+  Services:
+    Orchestrator: {Name: orchestrator}
+    Planner: {Name: planner}
+    Product: {Name: product}
+    Profile: {Name: profile}
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.85.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags: [{Key: Project, Value: mara-data}]
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.85.0.0/24
+      Tags: [{Key: Project, Value: mara-data}]
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.85.1.0/24
+      Tags: [{Key: Project, Value: mara-data}]
+  Subnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: MARA private database subnets
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: No inbound connections. MARA uses the RDS Data API.
+      Tags: [{Key: Project, Value: mara-data}]
+
+  Cluster:
+    Type: AWS::RDS::DBCluster
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBClusterIdentifier: mara-data
+      DatabaseName: mara
+      Engine: aurora-postgresql
+      EngineVersion: !Ref EngineVersion
+      EnableHttpEndpoint: true
+      MasterUsername: mara_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref Subnets
+      VpcSecurityGroupIds: [!GetAtt DatabaseSecurityGroup.GroupId]
+      StorageEncrypted: true
+      BackupRetentionPeriod: 7
+      DeletionProtection: true
+      ServerlessV2ScalingConfiguration:
+        MinCapacity: 0
+        MaxCapacity: 4
+        SecondsUntilAutoPause: 300
+      Tags: [{Key: Project, Value: mara-data}]
+  Writer:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBClusterIdentifier: !Ref Cluster
+      DBInstanceClass: db.serverless
+      Engine: aurora-postgresql
+      PubliclyAccessible: false
+      Tags: [{Key: Project, Value: mara-data}]
+
+  Fn::ForEach::Workloads:
+    - Service
+    - [Orchestrator, Planner, Product, Profile]
+    - '${Service}Secret':
+        Type: AWS::SecretsManager::Secret
+        Properties:
+          GenerateSecretString:
+            SecretStringTemplate: !Sub
+              - '{"username":"mara_${Name}"}'
+              - Name: !FindInMap [Services, !Ref Service, Name]
+            GenerateStringKey: password
+            PasswordLength: 40
+            ExcludePunctuation: true
+          Tags: [{Key: Project, Value: mara-data}]
+      '${Service}Role':
+        Type: AWS::IAM::Role
+        Properties:
+          RoleName: !Sub 'MaraData${Service}Role'
+          AssumeRolePolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Principal: {Service: pods.eks.amazonaws.com}
+                Action: [sts:AssumeRole, sts:TagSession]
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
+                    aws:RequestTag/kubernetes-namespace: mara
+                    aws:RequestTag/kubernetes-service-account: !Sub
+                      - 'mara-${Name}'
+                      - Name: !FindInMap [Services, !Ref Service, Name]
+          Policies:
+            - PolicyName: DataApi
+              PolicyDocument:
+                Version: '2012-10-17'
+                Statement:
+                  - Effect: Allow
+                    Action: rds-data:ExecuteStatement
+                    Resource: !GetAtt Cluster.DBClusterArn
+                  - Effect: Allow
+                    Action: secretsmanager:GetSecretValue
+                    Resource: {Ref: !Sub '${Service}Secret'}
+
+Outputs:
+  ClusterArn:
+    Value: !GetAtt Cluster.DBClusterArn
+    Export: {Name: MaraDataClusterArn}
+  AdminSecretArn:
+    Value: !GetAtt Cluster.MasterUserSecret.SecretArn
+    Export: {Name: MaraDataAdminSecretArn}
+  Fn::ForEach::WorkloadExports:
+    - Service
+    - [Orchestrator, Planner, Product, Profile]
+    - '${Service}SecretArn':
+        Value: {Ref: !Sub '${Service}Secret'}
+        Export: {Name: !Sub 'MaraData${Service}SecretArn'}
+      '${Service}RoleArn':
+        Value: !GetAtt [!Sub '${Service}Role', Arn]
+        Export: {Name: !Sub 'MaraData${Service}RoleArn'}

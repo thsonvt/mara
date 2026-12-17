@@ -54,6 +54,16 @@ export interface AgentCard {
   skills: AgentSkill[];
 }
 
+export type StorageBackend = "aurora" | "mongodb";
+
+export async function getStorageBackend(): Promise<StorageBackend> {
+  const res = await fetch("/api/storage", { cache: "no-store" });
+  if (!res.ok) throw new Error("Could not load storage backend.");
+  const { backend } = await res.json();
+  if (backend !== "aurora" && backend !== "mongodb") throw new Error("Unknown storage backend.");
+  return backend;
+}
+
 export async function getChatModels(): Promise<Record<string, string>> {
   const res = await fetch("/api/chat/models", { cache: "no-store" });
   if (!res.ok) throw new Error("Could not load model choices.");

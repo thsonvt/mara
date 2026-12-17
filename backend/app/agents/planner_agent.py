@@ -14,7 +14,10 @@ records are stamped with the originating session (see ``services``).
 from __future__ import annotations
 
 from google.adk.agents import LlmAgent
-from google.adk.agents.remote_a2a_agent import AGENT_CARD_WELL_KNOWN_PATH, RemoteA2aAgent
+from google.adk.agents.remote_a2a_agent import (
+    AGENT_CARD_WELL_KNOWN_PATH,
+    RemoteA2aAgent,
+)
 from google.adk.tools.agent_tool import AgentTool
 
 from ..common import config
@@ -28,12 +31,12 @@ You are the Planner Agent — the orchestrator of a retail product advisor syste
 
 You have access to two specialist agents via tools:
 - ProfileAgent: reads and updates user preferences and long-term memory
-- ProductAgent: searches the product catalog using semantic vector search + filters
+- ProductAgent: searches the product catalog using search terms and filters
 
 WORKFLOW:
 1. ALWAYS start by calling ProfileAgent to refresh the user's profile and long-term
    memory — on every turn, even if you already saw it earlier in this conversation.
-   The conversation transcript is NOT the source of truth for memory; MongoDB is.
+   The conversation transcript is NOT the source of truth for memory; the ProfileAgent memory tool is.
 2. Then, call ProductAgent to search for relevant products using the user's preferences as context
 3. If you learn new facts about the user from their request, call ProfileAgent to update memory
 4. Finally, synthesize everything into a warm, helpful product recommendation
@@ -73,7 +76,7 @@ def build_planner_agent() -> LlmAgent:
     )
     remote_product = _remote(
         "ProductAgent",
-        "Searches the product catalog using semantic vector search + filters.",
+        "Searches the product catalog using search terms and filters.",
         config.PRODUCT_AGENT_URL,
     )
     profile = AgentTool(agent=remote_profile)

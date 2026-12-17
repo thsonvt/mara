@@ -10,7 +10,7 @@ class CatalogTests(unittest.TestCase):
         boot = {"name": "Oboz Sawtooth X Mid BDry Hiking Boot", "category": "hiking_boots",
                 "brand": "Oboz", "price": 149.95, "size_options": ["10"]}
         jacket = {"name": "Cotopaxi Cielo Rain Jacket", "category": "rain_jackets"}
-        with patch.object(api.mongo, "col") as col:
+        with patch.object(api.db, "col") as col:
             col.return_value.find.return_value.sort.return_value = [jacket, boot]
             items = api.products()
             query, fields = col.return_value.find.call_args.args

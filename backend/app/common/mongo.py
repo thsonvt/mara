@@ -10,12 +10,15 @@ them to a worker thread rather than blocking the event loop.
 """
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
 from pymongo import ASCENDING, MongoClient
 
 from . import config
+
+log = logging.getLogger(__name__)
 
 # --- Collection + index names (was MongoCollections.java) ---
 PRODUCTS = "products"
@@ -167,3 +170,170 @@ def find_tool_invocations(session_id: str) -> list[dict]:
         .find({"session_id": session_id})
         .sort("timestamp", ASCENDING)
     )
+
+
+def _build_filters(
+    max_price: float | None,
+    size: str | None,
+    waterproof: bool | None,
+    eco_friendly: bool | None,
+    category: str | None,
+) -> list[dict]:
+    filters: list[dict] = []
+    if max_price is not None:
+        filters.append({"price": {"$lte": max_price}})
+    if size is not None:
+        filters.append({"size_options": size})
+    if waterproof is True:
+        filters.append({"attributes.waterproof": True})
+    if eco_friendly is True:
+        filters.append({"attributes.eco_friendly": True})
+    if category is not None:
+        filters.append({"category": category.strip(' ,“”"')})
+    return filters
+
+
+def _execute(pipeline: list[dict]) -> list[dict]:
+    results = list(col(PRODUCTS).aggregate(pipeline))
+    for doc in results:
+        doc.pop("_id", None)
+    return results
+
+
+def _vector_search(
+    query, max_price, size, waterproof, eco_friendly, category, rerank: bool = True
+) -> list[dict]:
+    if config.TEXT_ONLY:
+        return _text_search(query, max_price, size, waterproof, eco_friendly, category)
+    pre_filters = _build_filters(max_price, size, waterproof, eco_friendly, category)
+    vector_stage: dict = {
+        "index": VECTOR_INDEX_NAME,
+        "path": "search_text",
+        "query": query,
+        # Asymmetric retrieval: embed the query with a lighter/cheaper model than
+        # the corpus. Valid because Voyage 4 models share one embedding space.
+        "model": config.VOYAGE_QUERY_MODEL,
+        "numCandidates": 200,
+        # When reranking, pull a candidate pool; the reranker then narrows to 5.
+        "limit": config.RERANK_CANDIDATES if rerank else 5,
+    }
+    if pre_filters:
+        vector_stage["filter"] = {"$and": pre_filters}
+
+    pipeline: list[dict] = [
+        {"$vectorSearch": vector_stage},
+        {"$addFields": {"vectorScore": {"$meta": "vectorSearchScore"}}},
+    ]
+    if rerank:
+        # Native reranking ($rerank): reorder the candidates in-pipeline with a
+        # Voyage reranker — no external API call, no round-trip.
+        pipeline += [
+            {
+                "$rerank": {
+                    "model": config.RERANK_MODEL,
+                    "query": {"text": query},
+                    "path": ["name", "description", "brand"],
+                    "numDocsToRerank": config.RERANK_CANDIDATES,
+                }
+            },
+            {"$addFields": {"rerankScore": {"$meta": "score"}}},
+        ]
+    pipeline += [
+        {"$limit": 5},
+        {"$project": {"_id": 0, "search_text": 0}},
+    ]
+    return _execute(pipeline)
+
+
+def _text_search(query, max_price, size, waterproof, eco_friendly, category) -> list[dict]:
+    filters = _build_filters(max_price, size, waterproof, eco_friendly, category)
+    pipeline: list[dict] = [
+        {
+            "$search": {
+                "index": SEARCH_INDEX_NAME,
+                "compound": {
+                    "should": [
+                        {"text": {"query": query, "path": ["name", "description", "brand"]}}
+                    ]
+                },
+            }
+        }
+    ]
+    if filters:
+        pipeline.append({"$match": {"$and": filters}})
+    pipeline.append({"$limit": 5})
+    pipeline.append({"$project": {"_id": 0, "search_text": 0}})
+    return _execute(pipeline)
+
+
+def search_products(query, max_price, size, waterproof, eco_friendly, category):
+    # Preferred path: asymmetric vector search + native reranking. Degrade
+    # gracefully so the demo stays alive if native reranking isn't enabled
+    # (Preview) or the index hasn't been migrated to the Voyage 4 models.
+    try:
+        return _vector_search(
+            query, max_price, size, waterproof, eco_friendly, category, rerank=True
+        )
+    except Exception as rerank_err:  # noqa: BLE001
+        log.warning("Vector+rerank failed (%s); retrying vector-only", rerank_err)
+        try:
+            return _vector_search(
+                query, max_price, size, waterproof, eco_friendly, category, rerank=False
+            )
+        except Exception as vec_err:  # noqa: BLE001
+            log.warning("Vector search failed (%s); falling back to text search", vec_err)
+            return _text_search(query, max_price, size, waterproof, eco_friendly, category)
+
+
+def catalog(rain_only=False):
+    query = {"category": "rain_jackets", "attributes.waterproof": True} if rain_only else {}
+    fields = {key: 1 for key in (
+        "name", "brand", "category", "price", "description", "size_options",
+        "rating", "reviews_count", "attributes.eco_friendly", "attributes.waterproof",
+    )}
+    return list(col(PRODUCTS).find(query, {"_id": 0, **fields}).sort("name", 1))
+
+
+def sample_products():
+    return list(col(PRODUCTS).find().limit(3))
+
+
+def get_user(user_id):
+    return col(USERS).find_one({"_id": user_id})
+
+
+def get_memory(user_id):
+    return col(USER_MEMORY).find_one({"user_id": user_id})
+
+
+def reset_memory(user_id):
+    col(USER_MEMORY).delete_one({"user_id": user_id})
+
+
+def append_facts(user_id, facts):
+    col(USER_MEMORY).update_one(
+        {"user_id": user_id},
+        {
+            "$push": {"facts": {"$each": facts}},
+            "$set": {"updated_at": _now()},
+        },
+        upsert=True,
+    )
+
+
+def trace_events(app_name, user_id, session_id):
+    return list(col("adk_events").find(
+        {"app_name": app_name, "user_id": user_id, "session_id": session_id}
+    ).sort("timestamp", ASCENDING))
+
+
+def list_sessions(user_id):
+    for doc in col(SESSIONS).find({"user_id": user_id}).sort("updated_at", -1).limit(20):
+        messages = doc.get("messages") or []
+        doc["message_count"] = len(messages)
+        doc["preview"] = next((m.get("content") for m in messages if m.get("role") == "user"), "")
+        yield doc
+
+
+def star_session(session_id, starred):
+    col(SESSIONS).update_one({"session_id": session_id}, {"$set": {"starred": starred}})
