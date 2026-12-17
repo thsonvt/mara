@@ -48,6 +48,12 @@ The access stack defines the worker type once in `Mappings.Lab.Worker.InstanceTy
 3. Run `./deploy/aws/lab.sh preflight` from the repository root. This read-only check uses the deployment role to verify the previous run, role lookup, required exports, EC2 Free Tier eligibility, vCPU quota and resource conflicts. It does not launch instances or guarantee available capacity. Check remaining credits in [AWS Billing](https://console.aws.amazon.com/billing/home#/freetier).
 4. `lab.sh up` repeats the checks before it prompts for confirmation. Failed creation triggers automatic deletion. Run `lab.sh status` to see the original failure using the saved stack ID. A successful run needs explicit teardown.
 
+## Test inference while preparing managed Atlas
+
+After `up`, run `./deploy/aws/lab.sh inference` once on a fresh lab. This uploads the private images, runs the ECS check and installs the scaling controllers, Prometheus and Qwen. It reserves the release for managed Atlas and creates no application databases or agents. It consumes AWS credits. Inspect `kubectl -n mara get deployment/qwen,hpa,scaledobject` with the lab kubeconfig.
+
+After [configuring Atlas](../README.md#atlas-infinite) and seeding the catalog, run `MONGODB_MODE=atlas ./deploy/aws/lab.sh release` at the same Git revision to upgrade the existing release. Use `./deploy/aws/lab.sh down` for cleanup even if you only installed inference.
+
 ## Before creating compute
 
 - Compare the AWS console account and role with the CLI output below. Use a dedicated sandbox with a verified budget alert, an agreed end time and permission to create **and remove** the stack. Budget alerts can lag. There is no automatic shutdown.

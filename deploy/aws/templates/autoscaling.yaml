@@ -26,6 +26,7 @@ spec:
         query: sum(llamacpp:requests_deferred{job="mara-qwen"}) + sum(llamacpp:requests_processing{job="mara-qwen"})
         threshold: {{ add $q.slots $q.queuedPerReplica | quote }}
         ignoreNullValues: "false"
+{{- if not .Values.inferenceOnly }}
 {{- $targets := dict }}
 {{- range $role, $agent := .Values.agents }}
 {{- $_ := set $targets (printf "%s-agent-service" $role) $agent }}
@@ -52,3 +53,4 @@ spec:
     scaleDown:
       stabilizationWindowSeconds: 300
 {{ end }}
+{{- end }}

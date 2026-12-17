@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Only explicit up, release and down commands may change AWS.
+# Only explicit up, inference, release and down commands may change AWS.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export AWS_PROFILE=mara-lab AWS_REGION=ap-southeast-1 AWS_DEFAULT_REGION=ap-southeast-1 AWS_PAGER=''
 STACK=mara-lab
 TAG=$(git rev-parse --short=12 HEAD)
-usage() { echo "Usage: $0 [check|build|preflight|status|up|release|connect|down]"; }
+usage() { echo "Usage: $0 [check|build|preflight|status|up|inference|release|connect|down]"; }
 die() { echo "$*" >&2; exit 1; }
 
 check() {
   local mode extra
   local opts
-  for mode in local atlas; do
+  for mode in local atlas inference; do
     extra=""
     if [[ $mode == atlas ]]; then extra="--atlas"; fi
     opts=(--set "backendImage=backend,frontendImage=frontend,qwenImage=qwen,mongodbMode=$mode" --set-file routes=litellm.yaml)
+    if [[ $mode == inference ]]; then
+      opts=(--set "qwenImage=qwen,mongodbMode=atlas,inferenceOnly=true")
+      extra="--inference"
+    fi
     helm lint deploy/aws "${opts[@]}"
     helm template mara deploy/aws -n mara "${opts[@]}" |
       docker run --rm -i --network none -v "$PWD/deploy/aws/verify.py:/verify.py:ro" \
@@ -53,7 +57,7 @@ build() (
 case "${1:-check}" in
   check) check; exit ;;
   build) require_clean; build; exit ;;
-  preflight|status|up|release|connect|down) ;;
+  preflight|status|up|inference|release|connect|down) ;;
   *) usage; exit 2 ;;
 esac
 
@@ -197,10 +201,14 @@ if [[ $1 == down ]]; then
 fi
 
 ensure_images
+if [[ $1 == inference ]]; then MONGODB_MODE=atlas; fi
 MONGODB_MODE=${MONGODB_MODE:-local}
 case "$MONGODB_MODE" in
   local) ;;
-  atlas) kubectl -n mara get secret mara-atlas >/dev/null ;;
+  atlas)
+    if [[ $1 == release ]]; then
+      kubectl -n mara get secret mara-atlas -o json | jq -e '.data | [.orchestrator,.planner,.profile,.product] | all(type=="string" and length>0)' >/dev/null || die "Supply all four mara-atlas keys before release."
+    fi ;;
   *) die 'MONGODB_MODE must be local or atlas.' ;;
 esac
 if [[ -e "$state/release" ]]; then
@@ -253,6 +261,13 @@ helm upgrade --install keda keda --repo https://kedacore.github.io/charts --vers
 kubectl -n keda get pods
 kubectl get apiservice v1beta1.external.metrics.k8s.io
 kubectl create namespace mara --dry-run=client -o yaml | kubectl apply -f -
+if [[ $1 == inference ]]; then
+  # Install only. A later inference command must never downgrade a full release.
+  helm install mara deploy/aws -n mara --set inferenceOnly=true --set-string mongodbMode=atlas,qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 12m
+  kubectl -n mara wait --for=condition=Ready scaledobject/qwen --timeout=180s
+  kubectl -n mara get deployments,hpa,scaledobject
+  exit
+fi
 if [[ -z "$(kubectl -n mara get secret mara-db --ignore-not-found -o name)" ]]; then
 python3 - <<'PY' | kubectl -n mara create -f -
 import json, secrets
@@ -267,7 +282,7 @@ for name, fields in {
     print(json.dumps({"apiVersion":"v1","kind":"Secret","metadata":{"name":name},"stringData":fields}))
 PY
 fi
-helm upgrade --install mara deploy/aws -n mara --set-file routes=litellm.yaml --set-string mongodbMode="$MONGODB_MODE",backendImage="$BACKEND@$BACKEND_DIGEST",frontendImage="$FRONTEND@$FRONTEND_DIGEST",qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 15m
+helm upgrade --install mara deploy/aws -n mara --reset-values --set-file routes=litellm.yaml --set-string mongodbMode="$MONGODB_MODE",backendImage="$BACKEND@$BACKEND_DIGEST",frontendImage="$FRONTEND@$FRONTEND_DIGEST",qwenImage="$QWEN@$QWEN_DIGEST" --wait --timeout 15m
 kubectl -n mara get secret mara-agent-keys -o json | kubectl -n mara exec -i deployment/litellm -- python -c '
 import base64, hashlib, json, os, sys, urllib.request
 keys = json.load(sys.stdin)["data"]

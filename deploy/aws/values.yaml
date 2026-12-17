@@ -1,3 +1,4 @@
+inferenceOnly: false
 # Supply the three private image references when installing.
 backendImage: ""
 frontendImage: ""

@@ -1,3 +1,4 @@
+{{- if not .Values.inferenceOnly }}
 {{- range $role, $agent := .Values.agents }}
 ---
 apiVersion: apps/v1
@@ -60,3 +61,4 @@ spec:
   selector: {app: {{ $role }}-agent-service}
   ports: [{name: http, port: {{ $agent.port }}, targetPort: http}]
 {{ end }}
+{{- end }}

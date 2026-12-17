@@ -5,6 +5,7 @@ import sys
 import yaml
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--inference", action="store_true")
 parser.add_argument("--atlas", action="store_true")
 parser.add_argument("--queue-per-replica", type=int, default=0)
 options = parser.parse_args()
@@ -13,6 +14,43 @@ objects = {(obj["kind"], obj["metadata"]["name"]): obj for obj in yaml.safe_load
 assert all(v["spec"].get("type", "ClusterIP") == "ClusterIP"
            for (kind, _), v in objects.items() if kind == "Service")
 assert not any(kind in {"Ingress", "Secret"} for kind, _ in objects)
+assert "replicas" not in objects["Deployment", "qwen"]["spec"]
+qwen = objects["Deployment", "qwen"]["spec"]["template"]["spec"]
+inference = qwen["containers"][0]
+# A 2-vCPU worker also hosts Kubernetes services and an agent.
+assert inference["resources"]["requests"] == {"cpu": "1", "memory": "5Gi"}
+assert inference["resources"]["limits"] == {"cpu": "1500m", "memory": "6Gi"}
+args = inference["args"]
+assert args[args.index("--threads") + 1] == "2"
+assert int(args[args.index("--parallel") + 1]) > 0 and "--metrics" in args
+assert qwen["topologySpreadConstraints"][0]["topologyKey"] == "kubernetes.io/hostname"
+scaled = objects["ScaledObject", "qwen"]["spec"]
+assert scaled["scaleTargetRef"]["name"] == "qwen"
+assert 1 <= scaled["minReplicaCount"] <= scaled["maxReplicaCount"]
+trigger, = scaled["triggers"]
+assert trigger["type"] == "prometheus" and trigger["metricType"] == "AverageValue"
+meta = trigger["metadata"]
+assert meta["ignoreNullValues"] == "false"
+assert int(meta["threshold"]) == int(args[args.index("--parallel") + 1]) + options.queue_per_replica
+assert meta["serverAddress"].startswith("http://mara-prometheus.")
+scrape, = yaml.safe_load(objects["ConfigMap", "mara-prometheus"]["data"]["prometheus.yml"])["scrape_configs"]
+for metric in ("requests_deferred", "requests_processing"):
+    assert f'llamacpp:{metric}{{job="{scrape["job_name"]}"}}' in meta["query"]
+metrics = objects["Service", "qwen-metrics"]["spec"]
+assert metrics["clusterIP"] == "None" and metrics["selector"] == {"app": "qwen"}
+dns, = scrape["dns_sd_configs"]
+assert dns["names"][0].startswith("qwen-metrics.") and dns["port"] == metrics["ports"][0]["port"]
+access, = objects["NetworkPolicy", "keda-read-metrics"]["spec"]["ingress"]
+assert access["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "keda"
+assert access["ports"][0]["port"] == objects["Service", "mara-prometheus"]["spec"]["ports"][0]["port"]
+print("Qwen KEDA bounds", scaled["minReplicaCount"], scaled["maxReplicaCount"], "target", meta["threshold"])
+if options.inference:
+    assert {name for kind, name in objects if kind == "Deployment"} == {"qwen", "mara-prometheus"}
+    assert not any(kind in {"StatefulSet", "StorageClass", "HorizontalPodAutoscaler"} for kind, _ in objects)
+    assert {name for kind, name in objects if kind == "Service"} == {"qwen", "qwen-metrics", "mara-prometheus"}
+    print("Verified isolated inference without database or agent workloads.")
+    sys.exit(0)
+
 config = objects["ConfigMap", "mara-backend"]["data"]
 for role in ("planner", "profile", "product"):
     name = f"{role}-agent-service"
@@ -45,36 +83,6 @@ for name in sorted(targets):
     resource = hpa["metrics"][0]["resource"]
     assert resource["name"] == "cpu" and 1 <= resource["target"]["averageUtilization"] <= 100
     print(name, hpa["minReplicas"], "to", hpa["maxReplicas"], "replicas", resource["target"])
-assert "replicas" not in objects["Deployment", "qwen"]["spec"]
-qwen = objects["Deployment", "qwen"]["spec"]["template"]["spec"]
-inference = qwen["containers"][0]
-# A 2-vCPU worker also hosts Kubernetes services and an agent.
-assert inference["resources"]["requests"] == {"cpu": "1", "memory": "5Gi"}
-assert inference["resources"]["limits"] == {"cpu": "1500m", "memory": "6Gi"}
-args = inference["args"]
-assert args[args.index("--threads") + 1] == "2"
-assert int(args[args.index("--parallel") + 1]) > 0 and "--metrics" in args
-assert qwen["topologySpreadConstraints"][0]["topologyKey"] == "kubernetes.io/hostname"
-scaled = objects["ScaledObject", "qwen"]["spec"]
-assert scaled["scaleTargetRef"]["name"] == "qwen"
-assert 1 <= scaled["minReplicaCount"] <= scaled["maxReplicaCount"]
-trigger, = scaled["triggers"]
-assert trigger["type"] == "prometheus" and trigger["metricType"] == "AverageValue"
-meta = trigger["metadata"]
-assert meta["ignoreNullValues"] == "false"
-assert int(meta["threshold"]) == int(args[args.index("--parallel") + 1]) + options.queue_per_replica
-assert meta["serverAddress"].startswith("http://mara-prometheus.")
-scrape, = yaml.safe_load(objects["ConfigMap", "mara-prometheus"]["data"]["prometheus.yml"])["scrape_configs"]
-for metric in ("requests_deferred", "requests_processing"):
-    assert f'llamacpp:{metric}{{job="{scrape["job_name"]}"}}' in meta["query"]
-metrics = objects["Service", "qwen-metrics"]["spec"]
-assert metrics["clusterIP"] == "None" and metrics["selector"] == {"app": "qwen"}
-dns, = scrape["dns_sd_configs"]
-assert dns["names"][0].startswith("qwen-metrics.") and dns["port"] == metrics["ports"][0]["port"]
-access, = objects["NetworkPolicy", "keda-read-metrics"]["spec"]["ingress"]
-assert access["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"] == "keda"
-assert access["ports"][0]["port"] == objects["Service", "mara-prometheus"]["spec"]["ports"][0]["port"]
-print("Qwen KEDA bounds", scaled["minReplicaCount"], scaled["maxReplicaCount"], "target", meta["threshold"])
 assert objects["Deployment", "litellm"]["spec"]["template"]["spec"]["serviceAccountName"] == "mara-gateway"
 routes = yaml.safe_load(objects["ConfigMap", "mara-routes"]["data"]["routes.yaml"])
 assert routes["model_list"][0]["litellm_params"]["api_base"] == "http://qwen:18383/v1"

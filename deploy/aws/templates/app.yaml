@@ -1,6 +1,11 @@
 {{- if not (has .Values.mongodbMode (list "local" "atlas")) }}
 {{- fail "mongodbMode must be local or atlas" }}
 {{- end }}
+{{- $services := dict "qwen" 18383 }}
+{{- if not .Values.inferenceOnly }}
+{{- $_ := set $services "frontend" 3000 }}
+{{- $_ := set $services "orchestrator" 8080 }}
+{{- $_ := set $services "litellm" 4000 }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -31,7 +36,8 @@ metadata:
 data:
   routes.yaml: |
 {{ required "Pass --set-file routes=litellm.yaml" .Values.routes | replace "host.docker.internal" "qwen" | replace "store_prompts_in_spend_logs: true" "store_prompts_in_spend_logs: false" | indent 4 }}
-{{ range $name, $port := dict "frontend" 3000 "orchestrator" 8080 "litellm" 4000 "qwen" 18383 }}
+{{ end }}
+{{ range $name, $port := $services }}
 ---
 apiVersion: v1
 kind: Service
