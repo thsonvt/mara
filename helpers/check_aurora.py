@@ -66,10 +66,13 @@ def exercise(sql):
 
     assert api.db is aurora
     run = aurora.query
-    for _ in range(2):
+    for environment in ("production", "staging", "staging"):
         run("BEGIN")
-        initialize(run, {service: "test_only" for service in SERVICES})
+        initialize(run, {service: "test_only" for service in SERVICES}, environment=environment)
         run("COMMIT")
+        if environment == "production":
+            assert run("SELECT count(*) AS n FROM users") == [{"n": 0}]
+            assert run("SELECT count(*) AS n FROM products") == [{"n": 0}]
     sql.role = "mara_profile"
     assert not run("SELECT has_table_privilege(current_user, 'products', 'INSERT') AS allowed")[0]["allowed"]
     assert "Alice" in tools.get_user_profile("user001")["result"]

@@ -1,4 +1,4 @@
-"""Initialize only the Singapore mara-data stack, using an operator identity."""
+"""Initialize the selected Singapore data stack, using an operator identity."""
 import argparse
 import json
 from functools import partial
@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 SERVICES = ("Orchestrator", "Planner", "Product", "Profile")
 
 
-def initialize(run, passwords):
+def initialize(run, passwords, *, environment):
     # The transaction lock serializes schema checks and seeding across operators.
     run("SELECT pg_advisory_xact_lock(827143)")
     run("CREATE TABLE IF NOT EXISTS mara_migrations (version integer PRIMARY KEY)")
@@ -30,6 +30,9 @@ def initialize(run, passwords):
         for statement in (HERE / "aurora/001.sql").read_text().strip().split(";\n\n"):
             run(statement.removesuffix(";"))
         run("INSERT INTO mara_migrations(version) VALUES (1)")
+
+    if environment != "staging":
+        return
 
     users = (HERE / "data/users.json").read_text()
     run("""INSERT INTO users(user_id, profile)
@@ -54,15 +57,17 @@ def initialize(run, passwords):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--account", required=True, help="Expected AWS account ID")
+    parser.add_argument("--environment", choices=("staging", "production"), required=True)
     args = parser.parse_args()
+    stack_name = f"mara-{args.environment}-data"
     session = boto3.Session(region_name="ap-southeast-1")
     if session.client("sts").get_caller_identity()["Account"] != args.account:
         raise SystemExit("Wrong AWS account")
-    stack = session.client("cloudformation").describe_stacks(StackName="mara-data")["Stacks"][0]
+    stack = session.client("cloudformation").describe_stacks(StackName=stack_name)["Stacks"][0]
     if stack["StackStatus"] not in ("CREATE_COMPLETE", "UPDATE_COMPLETE"):
         raise SystemExit("Wait for the data stack to finish")
     outputs = {item["OutputKey"]: item["OutputValue"] for item in stack["Outputs"]}
-    if outputs["ClusterArn"] != f"arn:aws:rds:ap-southeast-1:{args.account}:cluster:mara-data":
+    if outputs["ClusterArn"] != f"arn:aws:rds:ap-southeast-1:{args.account}:cluster:{stack_name}":
         raise SystemExit("Unexpected Aurora cluster")
     secrets = session.client("secretsmanager")
     passwords = {}
@@ -76,7 +81,7 @@ def main():
     tx = api.client.begin_transaction(**api.target)["transactionId"]
     target = {"resourceArn": outputs["ClusterArn"], "secretArn": outputs["AdminSecretArn"], "transactionId": tx}
     try:
-        initialize(partial(api.execute, transaction_id=tx), passwords)
+        initialize(partial(api.execute, transaction_id=tx), passwords, environment=args.environment)
     except Exception:
         api.client.rollback_transaction(**target)
         raise
@@ -85,7 +90,7 @@ def main():
         workload = DataAPI(outputs["ClusterArn"], outputs[service + "SecretArn"])
         if workload.execute("SELECT current_user AS actor") != [{"actor": "mara_" + service.lower()}]:
             raise RuntimeError(f"Check the database login for {service}")
-    print("MARA schema v1, service logins and synthetic catalog verified.")
+    print(f"{stack_name} schema v1 and service logins verified.")
 
 
 if __name__ == "__main__":

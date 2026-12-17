@@ -2,15 +2,17 @@
 
 **Plan · 17 December 2026 · Singapore · repository baseline `ed16908`**
 
+The [AWS environment guide](../environment/README.md) tracks the implementation. Use a separate data stack per environment. The synthetic exercises below apply to staging. Live AWS verification is pending.
+
 Keep MARA's catalog, conversations and traces between 2–4 hour learning sessions. Run EKS only for exercises that need the agents, inference or Kubernetes. The first milestone is a saved conversation that survives deleting and rebuilding the lab, with evidence that database compute reached zero in between.
 
 ## What stays and what shuts down
 
 | Lifetime | Proposed resources | How to verify |
 |---|---|---|
-| Between sessions | Separate `mara-data` CloudFormation stack with a private VPC, DB subnets across two availability zones, encrypted Aurora Standard storage, one Serverless v2 writer and Secrets Manager credentials | Record cluster ID and schema version. Enable deletion protection, backups and snapshot retention on replacement or deletion. No public DB, NAT gateway or always-on proxy. |
+| Between sessions | Separate `mara-staging-data` CloudFormation stack with a private VPC, DB subnets across two availability zones, encrypted Aurora Standard storage, one Serverless v2 writer and Secrets Manager credentials | Record cluster ID and schema version. Enable deletion protection, backups and snapshot retention on replacement or deletion. No public DB, NAT gateway or always-on proxy. |
 | While learning SQL | A local AWS CLI or Python client calls the [RDS Data API](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/data-api.html) over authenticated HTTPS | Run a parameterized catalog query with EKS absent. Check that the writer wakes and later pauses. |
-| While learning Kubernetes | Recreate `mara-lab` and its check stack, agents, Qwen, LiteLLM, gateway database, images and volumes | After teardown, verify both stacks are gone and `mara-data` has the same cluster ID. |
+| While learning Kubernetes | Recreate `mara-lab` and its check stack, agents, Qwen, LiteLLM, gateway database, images and volumes | After teardown, verify both stacks are gone and `mara-staging-data` has the same cluster ID. |
 | Local development | Keep Mac Compose and Atlas Local as the default and comparison baseline | Run the existing chat and search smoke tests without AWS credentials. |
 
 **Why the Data API.** The [daily stack owns its VPC](../deploy/aws/lab.yaml#L25-L96), and [down deletes that stack](../deploy/aws/lab.sh#L155-L165). A separate data VPC lets us retain the current teardown and avoid a permanent peering connection. Use a distinct project tag and provisioning role because the [lab policy](../deploy/aws/access.yaml#L259-L364) can delete networking tagged `mara-lab`. Leave [LiteLLM's PostgreSQL volume](../deploy/aws/templates/data.yaml#L11-L15) disposable. Its gateway keys and logs reset each session.

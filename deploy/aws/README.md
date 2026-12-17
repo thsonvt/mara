@@ -2,6 +2,8 @@
 
 [lab.yaml](lab.yaml) provisions the infrastructure only. The EC2 machines are the EKS workers. The ECS cluster stays idle until a standalone Fargate task starts. Use the [EKS chart](Chart.yaml) and [ECS task](check.yaml) separately.
 
+For Aurora, use the [staging and production guide](../../environment/README.md). It covers the separate data stacks, schema bootstrap and daily compute teardown. The original Atlas instructions below still apply to the Atlas path.
+
 ## File guide
 
 | File | Purpose |
@@ -38,7 +40,7 @@ aws sts get-caller-identity --query Arn --output text
 
 Expect `assumed-role/MaraLabDeployer/` in the result. Use the same profile for CloudFormation, EKS, ECR, Helm and teardown. A session lasts at most one hour. Renew before cleanup. The one-hour session does not terminate infrastructure or delete the roles. [AWS CLI role profiles](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html).
 
-**Authority and limits.** The deployment role operates in Singapore on the two named stacks `mara-lab` and `mara-lab-check`. It can create billable resources. It can manage network resources tagged `Project=mara-lab`, including any pre-existing ones with that tag. Reserve the tag and the `mara-lab` name prefix for this sandbox. The worker launch check requires a CloudFormation call chain, the lab tag and `m7i-flex.large`. An ordinary untagged CLI launch should still be denied. The role passes only the six pre-created service roles to listed services and can create service-linked roles for EKS, its node groups, Auto Scaling and ECS. It cannot create arbitrary IAM roles, edit IAM policies or grant itself permissions. The CloudFormation role setup is separate from Atlas administration.
+**Authority and limits.** The deployment role operates in Singapore on the two named stacks `mara-lab` and `mara-lab-check`. It can create billable resources. It can manage network resources tagged `Project=mara-lab`, including any pre-existing ones with that tag. Reserve the tag and the `mara-lab` name prefix for this sandbox. The worker launch check requires a CloudFormation call chain, the lab tag and `m7i-flex.large`. An ordinary untagged CLI launch should still be denied. The role can pass the six lab service roles and the named Aurora workload roles to their listed services and can create service-linked roles for EKS, its node groups, Auto Scaling and ECS. It cannot create arbitrary IAM roles, edit IAM policies or grant itself permissions. The CloudFormation role setup is separate from Atlas administration.
 
 ## Updating an existing access stack
 

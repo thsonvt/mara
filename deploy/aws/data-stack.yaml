@@ -3,18 +3,30 @@ Transform: AWS::LanguageExtensions
 Description: Persistent MARA data stack. Deploy with an administrator separately from the disposable EKS lab.
 
 Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, production]
   EngineVersion:
     Type: String
     Description: Singapore Aurora PostgreSQL minor supporting both Data API and zero ACUs.
     AllowedPattern: '[0-9]+\.[0-9]+(\.[0-9]+)?'
 
 Rules:
+  MatchStackName:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref Environment, staging], !Equals [!Ref 'AWS::StackName', mara-staging-data]]
+          - !And [!Equals [!Ref Environment, production], !Equals [!Ref 'AWS::StackName', mara-production-data]]
+        AssertDescription: The stack name must match the selected environment.
   SingaporeOnly:
     Assertions:
       - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
         AssertDescription: Deploy the data stack in ap-southeast-1.
 
 Mappings:
+  Networks:
+    staging: {Cidr: 10.85.0.0/16}
+    production: {Cidr: 10.86.0.0/16}
   Services:
     Orchestrator: {Name: orchestrator}
     Planner: {Name: planner}
@@ -25,24 +37,24 @@ Resources:
   Vpc:
     Type: AWS::EC2::VPC
     Properties:
-      CidrBlock: 10.85.0.0/16
+      CidrBlock: !FindInMap [Networks, !Ref Environment, Cidr]
       EnableDnsHostnames: true
       EnableDnsSupport: true
-      Tags: [{Key: Project, Value: mara-data}]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
   SubnetA:
     Type: AWS::EC2::Subnet
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [0, !GetAZs '']
-      CidrBlock: 10.85.0.0/24
-      Tags: [{Key: Project, Value: mara-data}]
+      CidrBlock: !Select [0, !Cidr [!GetAtt Vpc.CidrBlock, 2, 8]]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
   SubnetB:
     Type: AWS::EC2::Subnet
     Properties:
       VpcId: !Ref Vpc
       AvailabilityZone: !Select [1, !GetAZs '']
-      CidrBlock: 10.85.1.0/24
-      Tags: [{Key: Project, Value: mara-data}]
+      CidrBlock: !Select [1, !Cidr [!GetAtt Vpc.CidrBlock, 2, 8]]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
   Subnets:
     Type: AWS::RDS::DBSubnetGroup
     Properties:
@@ -53,14 +65,14 @@ Resources:
     Properties:
       VpcId: !Ref Vpc
       GroupDescription: No inbound connections. MARA uses the RDS Data API.
-      Tags: [{Key: Project, Value: mara-data}]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
 
   Cluster:
     Type: AWS::RDS::DBCluster
     DeletionPolicy: Snapshot
     UpdateReplacePolicy: Snapshot
     Properties:
-      DBClusterIdentifier: mara-data
+      DBClusterIdentifier: !Ref 'AWS::StackName'
       DatabaseName: mara
       Engine: aurora-postgresql
       EngineVersion: !Ref EngineVersion
@@ -76,7 +88,7 @@ Resources:
         MinCapacity: 0
         MaxCapacity: 4
         SecondsUntilAutoPause: 300
-      Tags: [{Key: Project, Value: mara-data}]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
   Writer:
     Type: AWS::RDS::DBInstance
     Properties:
@@ -84,7 +96,7 @@ Resources:
       DBInstanceClass: db.serverless
       Engine: aurora-postgresql
       PubliclyAccessible: false
-      Tags: [{Key: Project, Value: mara-data}]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
 
   Fn::ForEach::Workloads:
     - Service
@@ -92,6 +104,7 @@ Resources:
     - '${Service}Secret':
         Type: AWS::SecretsManager::Secret
         Properties:
+          Name: !Sub '${AWS::StackName}-${Service}Secret'
           GenerateSecretString:
             SecretStringTemplate: !Sub
               - '{"username":"mara_${Name}"}'
@@ -99,11 +112,11 @@ Resources:
             GenerateStringKey: password
             PasswordLength: 40
             ExcludePunctuation: true
-          Tags: [{Key: Project, Value: mara-data}]
+          Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
       '${Service}Role':
         Type: AWS::IAM::Role
         Properties:
-          RoleName: !Sub 'MaraData${Service}Role'
+          RoleName: !Sub 'MaraData-${Environment}-${Service}Role'
           AssumeRolePolicyDocument:
             Version: '2012-10-17'
             Statement:
@@ -113,7 +126,7 @@ Resources:
                 Condition:
                   StringEquals:
                     aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
-                    aws:RequestTag/kubernetes-namespace: mara
+                    aws:RequestTag/kubernetes-namespace: !Sub 'mara-${Environment}'
                     aws:RequestTag/kubernetes-service-account: !Sub
                       - 'mara-${Name}'
                       - Name: !FindInMap [Services, !Ref Service, Name]
@@ -132,16 +145,16 @@ Resources:
 Outputs:
   ClusterArn:
     Value: !GetAtt Cluster.DBClusterArn
-    Export: {Name: MaraDataClusterArn}
+    Export: {Name: !Sub '${AWS::StackName}-ClusterArn'}
   AdminSecretArn:
     Value: !GetAtt Cluster.MasterUserSecret.SecretArn
-    Export: {Name: MaraDataAdminSecretArn}
+    Export: {Name: !Sub '${AWS::StackName}-AdminSecretArn'}
   Fn::ForEach::WorkloadExports:
     - Service
     - [Orchestrator, Planner, Product, Profile]
     - '${Service}SecretArn':
         Value: {Ref: !Sub '${Service}Secret'}
-        Export: {Name: !Sub 'MaraData${Service}SecretArn'}
+        Export: {Name: !Sub '${AWS::StackName}-${Service}SecretArn'}
       '${Service}RoleArn':
         Value: !GetAtt [!Sub '${Service}Role', Arn]
-        Export: {Name: !Sub 'MaraData${Service}RoleArn'}
+        Export: {Name: !Sub '${AWS::StackName}-${Service}RoleArn'}

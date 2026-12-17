@@ -7,7 +7,7 @@ import yaml
 parser = argparse.ArgumentParser()
 parser.add_argument("--inference", action="store_true")
 parser.add_argument("--atlas", action="store_true")
-parser.add_argument("--aurora", action="store_true")
+parser.add_argument("--environment", choices=("staging", "production"))
 parser.add_argument("--queue-per-replica", type=int, default=0)
 options = parser.parse_args()
 atlas = options.atlas
@@ -92,7 +92,7 @@ qwen_route = next(r["litellm_params"] for r in routes["model_list"] if r["model_
 assert qwen_route["max_tokens"] == 192 and qwen_route["num_retries"] == 0
 assert all(r["litellm_params"]["max_tokens"] == 1024 for r in routes["model_list"] if r["model_name"] in ("mara-nova", "mara-haiku"))
 assert routes["general_settings"]["store_prompts_in_spend_logs"] is False
-external = atlas or options.aurora
+external = atlas or options.environment
 assert {name for kind, name in objects if kind == "StatefulSet"} == (
     {"gateway-db"} if external else {"mongo", "gateway-db"}
 )
@@ -102,7 +102,14 @@ if external:
     assert "MONGODB_URI" not in config
 else:
     assert config["MONGODB_URI"] == "mongodb://mongo:27017/?directConnection=true"
-if options.aurora:
+if options.environment:
+    env_name = options.environment
+    assert config["MARA_ENV"] == env_name
+    assert config["AURORA_CLUSTER_ARN"].endswith(f":cluster:mara-{env_name}-data")
+    assert meta["serverAddress"] == f"http://mara-prometheus.mara-{env_name}.svc.cluster.local:9090"
+    assert objects["HorizontalPodAutoscaler", "product-agent-service"]["spec"]["maxReplicas"] == (
+        4 if env_name == "production" else 2
+    )
     assert config["MARA_STORAGE"] == "aurora" and config["AWS_REGION"] == "ap-southeast-1"
     assert config["AURORA_CLUSTER_ARN"] and "AURORA_SECRET_ARN" not in config
     assert "MONGODB_DATABASE" not in config and "mara-atlas" not in str(objects)
@@ -116,7 +123,7 @@ for role in ("orchestrator", "planner", "profile", "product"):
     expected = {"name": "MONGODB_URI", "valueFrom": {"secretKeyRef": {"name": "mara-atlas", "key": role}}}
     assert refs == ([expected] if atlas else [])
     arns = [e["value"] for e in pod["containers"][0]["env"] if e["name"] == "AURORA_SECRET_ARN"]
-    if options.aurora:
+    if options.environment:
         assert pod["serviceAccountName"] == f"mara-{role}"
         assert ("ServiceAccount", f"mara-{role}") in objects
         arn, = arns
