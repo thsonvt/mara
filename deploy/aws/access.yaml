@@ -1,5 +1,11 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: MARA lab IAM bootstrap for a trusted administrator. Creates only roles and their policies.
+Parameters:
+  DataEnvironment:
+    Type: String
+    AllowedValues: [staging, production]
+    Default: staging
+    Description: Only this Aurora environment can be associated with the daily lab.
 Mappings:
   Lab:
     Worker:
@@ -118,7 +124,7 @@ Resources:
             Condition:
               StringEquals:
                 aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
-                aws:RequestTag/kubernetes-namespace: [mara, mara-staging, mara-production]
+                aws:RequestTag/kubernetes-namespace: [mara, !Sub 'mara-${DataEnvironment}']
                 aws:RequestTag/kubernetes-service-account: mara-gateway
       Policies:
         - PolicyName: InvokeMaraProfiles
@@ -226,14 +232,10 @@ Resources:
                   - !GetAtt StorageRole.Arn
                   - !GetAtt GatewayRole.Arn
                   - !GetAtt AutoscalerRole.Arn
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-staging-OrchestratorRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-staging-PlannerRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-staging-ProductRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-staging-ProfileRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-production-OrchestratorRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-production-PlannerRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-production-ProductRole
-                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-production-ProfileRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-OrchestratorRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-PlannerRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-ProductRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-ProfileRole
                 Condition:
                   StringEquals:
                     iam:PassedToService: [eks.amazonaws.com, pods.eks.amazonaws.com]

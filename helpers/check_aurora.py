@@ -68,7 +68,11 @@ def exercise(sql):
     private = {"Status": "available", "VPCNetworkingEnabled": True,
                "InternetAccessGatewayEnabled": False, "StorageEncrypted": True}
     verify_staging(private)
+    verify_staging({**private, "StorageEncrypted": False, "StorageEncryptionType": "sse-rds"})
+    verify_staging({**private, "StorageEncryptionType": "sse-kms"})
     for changed in ({"InternetAccessGatewayEnabled": True}, {"VPCNetworkingEnabled": False},
+                    {"StorageEncryptionType": "none"}, {"StorageEncrypted": False},
+                    {"StorageEncryptionType": "unknown"},
                     {"Status": "modifying"}, {"InternetAccessGatewayEnabled": None}):
         try:
             verify_staging({**private, **changed})

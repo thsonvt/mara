@@ -12,10 +12,13 @@ SERVICES = ("Orchestrator", "Planner", "Product", "Profile")
 
 
 def verify_staging(cluster):
+    # StorageEncrypted is false for AWS-owned keys. Older SDKs only return that flag.
+    encrypted = (cluster["StorageEncryptionType"] in ("sse-rds", "sse-kms")
+                 if "StorageEncryptionType" in cluster else cluster.get("StorageEncrypted") is True)
     if (cluster.get("Status") != "available"
             or cluster.get("VPCNetworkingEnabled") is not True
             or cluster.get("InternetAccessGatewayEnabled") is not False
-            or not cluster.get("StorageEncrypted")):
+            or not encrypted):
         raise SystemExit("Staging must be available, encrypted and private before setup")
 
 
