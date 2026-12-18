@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Multi-Agent Retail Advisor with Memory — ADK + A2A + MongoDB",
-  description: "Multi-agent retail advisor with persistent memory and MongoDB",
+  title: "Multi-Agent Retail Advisor with Memory — ADK + A2A",
+  description: "Multi-agent retail advisor with persistent customer memory and product search",
 };
 
 export default function RootLayout({

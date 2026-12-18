@@ -1,0 +1,192 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::LanguageExtensions
+Description: Persistent MARA data stack. Deploy with an administrator separately from the disposable EKS lab.
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, production]
+  EngineVersion:
+    Type: String
+    Default: ''
+    Description: Production PostgreSQL minor. Express staging uses the AWS default.
+    AllowedPattern: '([0-9]+\.[0-9]+(\.[0-9]+)?)?'
+  StagingDataAccess:
+    Type: String
+    AllowedValues: ['pending', 'private']
+    Default: pending
+    Description: Set private on update only after verifying the Express VPC transition.
+
+Rules:
+  ProductionEngine:
+    RuleCondition: !Equals [!Ref Environment, production]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref EngineVersion, '']]
+        AssertDescription: Specify the production engine version.
+  MatchStackName:
+    Assertions:
+      - Assert: !Or
+          - !And [!Equals [!Ref Environment, staging], !Equals [!Ref 'AWS::StackName', mara-staging-data]]
+          - !And [!Equals [!Ref Environment, production], !Equals [!Ref 'AWS::StackName', mara-production-data]]
+        AssertDescription: The stack name must match the selected environment.
+  SingaporeOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
+        AssertDescription: Deploy the data stack in ap-southeast-1.
+
+Conditions:
+  IsStaging: !Equals [!Ref Environment, staging]
+  IsProduction: !Equals [!Ref Environment, production]
+  DataAccess: !Or [!Condition IsProduction, !Equals [!Ref StagingDataAccess, private]]
+
+Mappings:
+  Networks:
+    staging: {Cidr: 10.85.0.0/16}
+    production: {Cidr: 10.86.0.0/16}
+  Services:
+    Orchestrator: {Name: orchestrator}
+    Planner: {Name: planner}
+    Product: {Name: product}
+    Profile: {Name: profile}
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !FindInMap [Networks, !Ref Environment, Cidr]
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: !Select [0, !Cidr [!GetAtt Vpc.CidrBlock, 2, 8]]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: !Select [1, !Cidr [!GetAtt Vpc.CidrBlock, 2, 8]]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+  # Express picks the writer's AZ before moving the cluster into the VPC.
+  SubnetC:
+    Type: AWS::EC2::Subnet
+    Condition: IsStaging
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Select [2, !GetAZs '']
+      CidrBlock: !Select [2, !Cidr [!GetAtt Vpc.CidrBlock, 3, 8]]
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+  Subnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: MARA private database subnets
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB, !If [IsStaging, !Ref SubnetC, !Ref 'AWS::NoValue']]
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Vpc
+      GroupDescription: No inbound connections. MARA uses the RDS Data API.
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+
+  Cluster:
+    Type: AWS::RDS::DBCluster
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBClusterIdentifier: !Ref 'AWS::StackName'
+      DatabaseName: !If [IsStaging, !Ref 'AWS::NoValue', mara]
+      Engine: aurora-postgresql
+      EngineVersion: !If [IsStaging, !Ref 'AWS::NoValue', !Ref EngineVersion]
+      WithExpressConfiguration: !If [IsStaging, true, !Ref 'AWS::NoValue']
+      EnableVPCNetworking: !If [IsStaging, true, !Ref 'AWS::NoValue']
+      EnableInternetAccessGateway: !If [IsStaging, false, !Ref 'AWS::NoValue']
+      EnableHttpEndpoint: !If [DataAccess, true, !Ref 'AWS::NoValue']
+      MasterUsername: !If [IsStaging, !Ref 'AWS::NoValue', mara_admin]
+      ManageMasterUserPassword: !If [DataAccess, true, !Ref 'AWS::NoValue']
+      MasterUserAuthenticationType: !If [IsStaging, !If [DataAccess, password, !Ref 'AWS::NoValue'], !Ref 'AWS::NoValue']
+      DBSubnetGroupName: !Ref Subnets
+      VpcSecurityGroupIds: [!GetAtt DatabaseSecurityGroup.GroupId]
+      # Express always encrypts and defaults to one day of backup retention.
+      StorageEncrypted: !If [IsStaging, !Ref 'AWS::NoValue', true]
+      BackupRetentionPeriod: !If [IsStaging, !Ref 'AWS::NoValue', 7]
+      DeletionProtection: true
+      ServerlessV2ScalingConfiguration:
+        MinCapacity: 0
+        MaxCapacity: 4
+        SecondsUntilAutoPause: 300
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+  Writer:
+    Type: AWS::RDS::DBInstance
+    Condition: IsProduction
+    Properties:
+      DBClusterIdentifier: !Ref Cluster
+      DBInstanceClass: db.serverless
+      Engine: aurora-postgresql
+      PubliclyAccessible: false
+      Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+
+  Fn::ForEach::Workloads:
+    - Service
+    - [Orchestrator, Planner, Product, Profile]
+    - '${Service}Secret':
+        Type: AWS::SecretsManager::Secret
+        Properties:
+          Name: !Sub '${AWS::StackName}-${Service}Secret'
+          GenerateSecretString:
+            SecretStringTemplate: !Sub
+              - '{"username":"mara_${Name}"}'
+              - Name: !FindInMap [Services, !Ref Service, Name]
+            GenerateStringKey: password
+            PasswordLength: 40
+            ExcludePunctuation: true
+          Tags: [{Key: Project, Value: !Ref 'AWS::StackName'}]
+      '${Service}Role':
+        Type: AWS::IAM::Role
+        Properties:
+          RoleName: !Sub 'MaraData-${Environment}-${Service}Role'
+          AssumeRolePolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Principal: {Service: pods.eks.amazonaws.com}
+                Action: [sts:AssumeRole, sts:TagSession]
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/eks-cluster-arn: !Sub arn:aws:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab
+                    aws:RequestTag/kubernetes-namespace: !Sub 'mara-${Environment}'
+                    aws:RequestTag/kubernetes-service-account: !Sub
+                      - 'mara-${Name}'
+                      - Name: !FindInMap [Services, !Ref Service, Name]
+          Policies:
+            - PolicyName: DataApi
+              PolicyDocument:
+                Version: '2012-10-17'
+                Statement:
+                  - Effect: Allow
+                    Action: rds-data:ExecuteStatement
+                    Resource: !GetAtt Cluster.DBClusterArn
+                  - Effect: Allow
+                    Action: secretsmanager:GetSecretValue
+                    Resource: {Ref: !Sub '${Service}Secret'}
+
+Outputs:
+  ClusterArn:
+    Value: !GetAtt Cluster.DBClusterArn
+    Export: {Name: !Sub '${AWS::StackName}-ClusterArn'}
+  AdminSecretArn:
+    Condition: DataAccess
+    Value: !GetAtt Cluster.MasterUserSecret.SecretArn
+    Export: {Name: !Sub '${AWS::StackName}-AdminSecretArn'}
+  Fn::ForEach::WorkloadExports:
+    - Service
+    - [Orchestrator, Planner, Product, Profile]
+    - '${Service}SecretArn':
+        Value: {Ref: !Sub '${Service}Secret'}
+        Export: {Name: !Sub '${AWS::StackName}-${Service}SecretArn'}
+      '${Service}RoleArn':
+        Value: !GetAtt [!Sub '${Service}Role', Arn]
+        Export: {Name: !Sub '${AWS::StackName}-${Service}RoleArn'}

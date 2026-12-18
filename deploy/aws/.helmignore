@@ -2,6 +2,9 @@
 access.yaml
 lab.yaml
 check.yaml
+cloudwatch.yaml
+data-stack.yaml
+release-stack.yaml
 autoscaler.yaml
 queue.test.yaml
 MaraLabPreflight.json
@@ -9,3 +12,4 @@ MaraLabPreflight.json
 *.py
 *.Dockerfile
 __pycache__/
+delivery-rbac.yaml

@@ -1,39 +1,7 @@
-# profile-agent-service, standalone pod — release: multi-agent-retail-advisor-profile
-security:
-  dataClassification: "Internal"
-  dataDesignation: ["MI"]
-
-ownership:
-  driEmail: alberto.camarena@mongodb.com
-
-env:
-  AWS_REGION: us-east-1
-  SERVICE: profile
-  # Kanopy-specific: listen on the chart's default port (8080), matching the
-  # Service's targetPort, so no services[] override is needed for this
-  # single-container release. Local/docker-compose keeps 9091.
-  PROFILE_AGENT_PORT: "8080"
-  # The Service maps port 80 -> the container's 8080, so the card must
-  # advertise 80 (what other pods actually dial), not the bind port above.
-  PROFILE_A2A_PORT: "80"
-  # Advertised in this agent's own A2A card `url` — this is the address the
-  # planner actually dials for every call, not just where it first fetched the
-  # card from. It must be the internal cluster Service DNS, not the public
-  # ingress hostname: this release does have its own ingress (see .drone.yml)
-  # so a human can curl/browse it directly, but routing real inter-agent
-  # traffic through the public ingress would add an unnecessary hop and depend
-  # on egress/ingress loopback being permitted.
-  A2A_HOST: multi-agent-retail-advisor-profile-web-app
-  MONGODB_DATABASE: multi-agent-retail-advisor
-
-envSecrets:
-  MONGODB_URI: multi-agent-retail-advisor-secrets
-  LLM_API_KEY: multi-agent-retail-advisor-secrets
-  LLM_BASE_URL: multi-agent-retail-advisor-secrets
-  LLM_MODEL: multi-agent-retail-advisor-secrets
-
-serviceAccount:
-  enabled: true
-  irsa:
-    accountId: "275662791714"
-    roleName: "kanopy-staging-cicd-irsa"
+agents:
+  profile:
+    environment: staging
+    port: 9091
+    min: 1
+    max: 2
+    targetCPU: 65

@@ -7,6 +7,8 @@ import yaml
 parser = argparse.ArgumentParser()
 parser.add_argument("--inference", action="store_true")
 parser.add_argument("--atlas", action="store_true")
+parser.add_argument("--delivery", action="store_true")
+parser.add_argument("--environment", choices=("staging", "production"))
 parser.add_argument("--queue-per-replica", type=int, default=0)
 options = parser.parse_args()
 atlas = options.atlas
@@ -51,6 +53,7 @@ if options.inference:
     print("Verified isolated inference without database or agent workloads.")
     sys.exit(0)
 
+assert (("StorageClass", "mara-lab-gp3") in objects) == (not options.delivery)
 config = objects["ConfigMap", "mara-backend"]["data"]
 for role in ("planner", "profile", "product"):
     name = f"{role}-agent-service"
@@ -91,19 +94,43 @@ qwen_route = next(r["litellm_params"] for r in routes["model_list"] if r["model_
 assert qwen_route["max_tokens"] == 192 and qwen_route["num_retries"] == 0
 assert all(r["litellm_params"]["max_tokens"] == 1024 for r in routes["model_list"] if r["model_name"] in ("mara-nova", "mara-haiku"))
 assert routes["general_settings"]["store_prompts_in_spend_logs"] is False
+external = atlas or options.environment
 assert {name for kind, name in objects if kind == "StatefulSet"} == (
-    {"gateway-db"} if atlas else {"mongo", "gateway-db"}
+    {"gateway-db"} if external else {"mongo", "gateway-db"}
 )
-assert (("Service", "mongo") in objects) == (not atlas)
-assert len([1 for kind, _ in objects if kind == "Service"]) == (10 if atlas else 11)
-if atlas:
+assert (("Service", "mongo") in objects) == (not external)
+assert len([1 for kind, _ in objects if kind == "Service"]) == (10 if external else 11)
+if external:
     assert "MONGODB_URI" not in config
 else:
     assert config["MONGODB_URI"] == "mongodb://mongo:27017/?directConnection=true"
+if options.environment:
+    env_name = options.environment
+    assert config["MARA_ENV"] == env_name
+    assert config["AURORA_CLUSTER_ARN"].endswith(f":cluster:mara-{env_name}-data")
+    assert meta["serverAddress"] == f"http://mara-prometheus.mara-{env_name}.svc.cluster.local:9090"
+    assert objects["HorizontalPodAutoscaler", "product-agent-service"]["spec"]["maxReplicas"] == (
+        4 if env_name == "production" else 2
+    )
+    assert config["MARA_STORAGE"] == "aurora" and config["AWS_REGION"] == "ap-southeast-1"
+    assert config["AURORA_CLUSTER_ARN"] and "AURORA_SECRET_ARN" not in config
+    assert "MONGODB_DATABASE" not in config and "mara-atlas" not in str(objects)
+else:
+    assert "AURORA_CLUSTER_ARN" not in config and "MARA_STORAGE" not in config
+secrets = set()
 for role in ("orchestrator", "planner", "profile", "product"):
     name = role if role == "orchestrator" else f"{role}-agent-service"
     pod = objects["Deployment", name]["spec"]["template"]["spec"]
     refs = [e for e in pod["containers"][0]["env"] if e["name"] == "MONGODB_URI"]
     expected = {"name": "MONGODB_URI", "valueFrom": {"secretKeyRef": {"name": "mara-atlas", "key": role}}}
     assert refs == ([expected] if atlas else [])
+    arns = [e["value"] for e in pod["containers"][0]["env"] if e["name"] == "AURORA_SECRET_ARN"]
+    if options.environment:
+        assert pod["serviceAccountName"] == f"mara-{role}"
+        assert ("ServiceAccount", f"mara-{role}") in objects
+        arn, = arns
+        assert arn and arn not in secrets
+        secrets.add(arn)
+    else:
+        assert not arns and ("ServiceAccount", f"mara-{role}") not in objects
 print("Verified private routing, agent placement, HPA bounds, model routing and data stores.")

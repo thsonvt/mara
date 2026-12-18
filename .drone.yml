@@ -11,14 +11,14 @@
 # can reach each one directly (curl/browser) without going through the whole app —
 # see CLAUDE.md's "every agent hop is a real network call". Their advertised A2A
 # card URL still points at the internal Service DNS, not the public ingress host —
-# see environment/*-planner.yaml etc for why.
+# see environment/kanopy/*-planner.yaml etc for why.
 #
 # Both the backend image (built once, reused 3x via the SERVICE env var — see
 # backend/docker-entrypoint.sh) and the frontend image are built from their existing
 # subdirectory Dockerfiles (no need to relocate them to the repo root).
 #
 # Container ports: planner/profile/product listen on 8080 (PLANNER_AGENT_PORT etc.
-# in environment/*.yaml), matching the chart's own default targetPort, so they need
+# in environment/kanopy/*.yaml), matching the chart's own default targetPort, so they need
 # no `services[]` override. The "app" release is the one exception — its pod has two
 # containers sharing one network namespace (frontend on 3000, orchestrator sidecar on
 # its own default 8080), so the chart's Service must be told explicitly which port is
@@ -87,7 +87,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor
-      values_files: ["environment/staging-app.yaml"]
+      values_files: ["environment/kanopy/staging-app.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-frontend"
@@ -126,7 +126,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-planner
-      values_files: ["environment/staging-planner.yaml"]
+      values_files: ["environment/kanopy/staging-planner.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-backend"
@@ -152,7 +152,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-profile
-      values_files: ["environment/staging-profile.yaml"]
+      values_files: ["environment/kanopy/staging-profile.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-backend"
@@ -178,7 +178,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-product
-      values_files: ["environment/staging-product.yaml"]
+      values_files: ["environment/kanopy/staging-product.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-backend"
@@ -256,7 +256,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-prod
-      values_files: ["environment/production-app.yaml"]
+      values_files: ["environment/kanopy/production-app.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}-prod"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-frontend-prod"
@@ -295,7 +295,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-planner
-      values_files: ["environment/production-planner.yaml"]
+      values_files: ["environment/kanopy/production-planner.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}-prod"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-backend-prod"
@@ -321,7 +321,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-profile
-      values_files: ["environment/production-profile.yaml"]
+      values_files: ["environment/kanopy/production-profile.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}-prod"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-backend-prod"
@@ -347,7 +347,7 @@ steps:
       add_repos: [mongodb=https://10gen.github.io/helm-charts]
       namespace: industrysolutions
       release: multi-agent-retail-advisor-product
-      values_files: ["environment/production-product.yaml"]
+      values_files: ["environment/kanopy/production-product.yaml"]
       values:
         - "image.tag=git-${DRONE_COMMIT_SHA:0:7}-prod"
         - "image.repository=795250896452.dkr.ecr.us-east-1.amazonaws.com/industrysolutions/multi-agent-retail-advisor-backend-prod"

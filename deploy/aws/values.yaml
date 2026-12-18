@@ -17,3 +17,7 @@ qwen:
 qwenImage: ""
 # atlas uses an existing cluster and the mara-atlas Secret in this namespace.
 mongodbMode: local
+# lab.sh loads these references from the selected environment data stack.
+aurora:
+  clusterArn: ""
+  secretArns: {}

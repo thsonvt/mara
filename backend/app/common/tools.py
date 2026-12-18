@@ -1,4 +1,4 @@
-"""The four MongoDB-backed ADK tools.
+"""The four storage-backed ADK tools.
 
 A faithful port of the Java ``tools`` package. Each tool writes an audit record
 to ``tool_invocations`` stamped with the originating session id, which in this
@@ -6,25 +6,23 @@ distributed A2A topology arrives via the ``X-Session-Id`` header set by the
 orchestrator and stashed in a contextvar (see ``services`` + ``common.context``).
 
 Tools are plain **synchronous** functions so ADK runs them in a worker thread —
-that keeps the synchronous PyMongo calls off the asyncio event loop. A parameter
+that keeps the synchronous database calls off the asyncio event loop. A parameter
 annotated ``tool_context: ToolContext`` is injected by ADK and hidden from the LLM.
 """
 from __future__ import annotations
 
 import json
-import logging
 import time
-from typing import Any, Optional
+from typing import Any
 
 from google.adk.tools import ToolContext
 
-from . import config, context, mongo
-
-log = logging.getLogger(__name__)
+from . import context
+from .storage import db
 
 
 # --- helpers ---------------------------------------------------------------
-def _resolve_session_id(tool_context: Optional[ToolContext]) -> Optional[str]:
+def _resolve_session_id(tool_context: ToolContext | None) -> str | None:
     """Session id for the audit log: header-propagated contextvar first, then
     fall back to the ADK invocation's session id if present."""
     sid = context.get_session_id()
@@ -33,8 +31,8 @@ def _resolve_session_id(tool_context: Optional[ToolContext]) -> Optional[str]:
     try:
         if tool_context is not None and tool_context.session is not None:
             return tool_context.session.id
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError):
+        return None
     return None
 
 
@@ -48,127 +46,33 @@ def _sanitize(doc: dict) -> dict:
 
 
 def _audit(
-    tool_context: Optional[ToolContext],
+    tool_context: ToolContext | None,
     agent_name: str,
     tool_name: str,
     args: dict,
     result: str,
     start: float,
-    error: Optional[str],
+    error: str | None,
 ) -> None:
     latency_ms = int((time.time() - start) * 1000)
     session_id = _resolve_session_id(tool_context)
     if session_id:
-        mongo.log_tool_invocation(
+        db.log_tool_invocation(
             session_id, agent_name, tool_name, _dumps(args), result, latency_ms, error
         )
 
 
 # --- ProductAgent tool -----------------------------------------------------
-def _build_filters(
-    max_price: Optional[float],
-    size: Optional[str],
-    waterproof: Optional[bool],
-    eco_friendly: Optional[bool],
-    category: Optional[str],
-) -> list[dict]:
-    filters: list[dict] = []
-    if max_price is not None:
-        filters.append({"price": {"$lte": max_price}})
-    if size is not None:
-        filters.append({"size_options": size})
-    if waterproof is True:
-        filters.append({"attributes.waterproof": True})
-    if eco_friendly is True:
-        filters.append({"attributes.eco_friendly": True})
-    if category is not None:
-        filters.append({"category": category.strip(' ,“”"')})
-    return filters
-
-
-def _execute_and_serialize(pipeline: list[dict]) -> str:
-    results = list(mongo.col(mongo.PRODUCTS).aggregate(pipeline))
-    for doc in results:
-        doc.pop("_id", None)
-    return _dumps(results)
-
-
-def _vector_search(
-    query, max_price, size, waterproof, eco_friendly, category, rerank: bool = True
-) -> str:
-    if config.TEXT_ONLY:
-        return _text_search(query, max_price, size, waterproof, eco_friendly, category)
-    pre_filters = _build_filters(max_price, size, waterproof, eco_friendly, category)
-    vector_stage: dict = {
-        "index": mongo.VECTOR_INDEX_NAME,
-        "path": "search_text",
-        "query": query,
-        # Asymmetric retrieval: embed the query with a lighter/cheaper model than
-        # the corpus. Valid because Voyage 4 models share one embedding space.
-        "model": config.VOYAGE_QUERY_MODEL,
-        "numCandidates": 200,
-        # When reranking, pull a candidate pool; the reranker then narrows to 5.
-        "limit": config.RERANK_CANDIDATES if rerank else 5,
-    }
-    if pre_filters:
-        vector_stage["filter"] = {"$and": pre_filters}
-
-    pipeline: list[dict] = [
-        {"$vectorSearch": vector_stage},
-        {"$addFields": {"vectorScore": {"$meta": "vectorSearchScore"}}},
-    ]
-    if rerank:
-        # Native reranking ($rerank): reorder the candidates in-pipeline with a
-        # Voyage reranker — no external API call, no round-trip.
-        pipeline += [
-            {
-                "$rerank": {
-                    "model": config.RERANK_MODEL,
-                    "query": {"text": query},
-                    "path": ["name", "description", "brand"],
-                    "numDocsToRerank": config.RERANK_CANDIDATES,
-                }
-            },
-            {"$addFields": {"rerankScore": {"$meta": "score"}}},
-        ]
-    pipeline += [
-        {"$limit": 5},
-        {"$project": {"_id": 0, "search_text": 0}},
-    ]
-    return _execute_and_serialize(pipeline)
-
-
-def _text_search(query, max_price, size, waterproof, eco_friendly, category) -> str:
-    filters = _build_filters(max_price, size, waterproof, eco_friendly, category)
-    pipeline: list[dict] = [
-        {
-            "$search": {
-                "index": mongo.SEARCH_INDEX_NAME,
-                "compound": {
-                    "should": [
-                        {"text": {"query": query, "path": ["name", "description", "brand"]}}
-                    ]
-                },
-            }
-        }
-    ]
-    if filters:
-        pipeline.append({"$match": {"$and": filters}})
-    pipeline.append({"$limit": 5})
-    pipeline.append({"$project": {"_id": 0, "search_text": 0}})
-    return _execute_and_serialize(pipeline)
-
-
 def search_products(
     query: str,
-    max_price: Optional[float] = None,
-    size: Optional[str] = None,
-    waterproof: Optional[bool] = None,
-    eco_friendly: Optional[bool] = None,
-    category: Optional[str] = None,
+    max_price: float | None = None,
+    size: str | None = None,
+    waterproof: bool | None = None,
+    eco_friendly: bool | None = None,
+    category: str | None = None,
     tool_context: ToolContext = None,
 ) -> dict:
-    """Search the product catalog using semantic vector search combined with structured filters.
+    """Search the product catalog using search terms and structured filters.
 
     Returns the most relevant products matching the query and filters.
 
@@ -194,22 +98,7 @@ def search_products(
     }
     error = None
     try:
-        # Preferred path: asymmetric vector search + native reranking. Degrade
-        # gracefully so the demo stays alive if native reranking isn't enabled
-        # (Preview) or the index hasn't been migrated to the Voyage 4 models.
-        try:
-            result = _vector_search(
-                query, max_price, size, waterproof, eco_friendly, category, rerank=True
-            )
-        except Exception as rerank_err:  # noqa: BLE001
-            log.warning("Vector+rerank failed (%s); retrying vector-only", rerank_err)
-            try:
-                result = _vector_search(
-                    query, max_price, size, waterproof, eco_friendly, category, rerank=False
-                )
-            except Exception as vec_err:  # noqa: BLE001
-                log.warning("Vector search failed (%s); falling back to text search", vec_err)
-                result = _text_search(query, max_price, size, waterproof, eco_friendly, category)
+        result = _dumps(db.search_products(query, max_price, size, waterproof, eco_friendly, category))
     except Exception as e:  # noqa: BLE001
         error = str(e)
         result = '{"error": "Product search failed"}'
@@ -227,7 +116,7 @@ def get_user_profile(user_id: str, tool_context: ToolContext = None) -> dict:
     start = time.time()
     error = None
     try:
-        user = mongo.col(mongo.USERS).find_one({"_id": user_id})
+        user = db.get_user(user_id)
         if user is None:
             result = '{"error": "User not found"}'
         else:
@@ -248,13 +137,13 @@ def get_user_memory(user_id: str, tool_context: ToolContext = None) -> dict:
     start = time.time()
     error = None
     try:
-        memories = list(mongo.col(mongo.USER_MEMORY).find({"user_id": user_id}))
-        if not memories:
+        memory = db.get_memory(user_id)
+        if not memory:
             result = _dumps(
                 {"user_id": user_id, "facts": [], "note": "No memory stored for this user yet"}
             )
         else:
-            result = _dumps(_sanitize(memories[0]))
+            result = _dumps(_sanitize(memory))
     except Exception as e:  # noqa: BLE001
         error = str(e)
         result = '{"error": "Failed to retrieve user memory"}'
@@ -279,14 +168,7 @@ def update_user_memory(
     error = None
     try:
         facts = [str(f) for f in (new_facts or [])]
-        mongo.col(mongo.USER_MEMORY).update_one(
-            {"user_id": user_id},
-            {
-                "$push": {"facts": {"$each": facts}},
-                "$set": {"updated_at": mongo._now()},
-            },
-            upsert=True,
-        )
+        db.append_facts(user_id, facts)
         result = _dumps({"status": "ok", "user_id": user_id, "facts_added": len(facts)})
     except Exception as e:  # noqa: BLE001
         error = str(e)

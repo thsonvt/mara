@@ -14,6 +14,9 @@ spec:
       labels: {app: {{ $role }}-agent-service, mara-agent: {{ $role }}}
     spec:
       automountServiceAccountToken: false
+      {{- if eq $.Values.mongodbMode "aurora" }}
+      serviceAccountName: mara-{{ $role }}
+      {{- end }}
       # Let Uvicorn finish an in-flight A2A call during HPA scale-down.
       terminationGracePeriodSeconds: 630
       affinity:
@@ -41,6 +44,9 @@ spec:
             - name: MONGODB_URI
               valueFrom:
                 secretKeyRef: {name: mara-atlas, key: {{ $role }}}
+            {{- else if eq $.Values.mongodbMode "aurora" }}
+            - name: AURORA_SECRET_ARN
+              value: {{ required (printf "Set aurora.secretArns.%s" $role) (index $.Values.aurora.secretArns $role) | quote }}
             {{- end }}
             - {name: A2A_HOST, value: {{ $role }}-agent-service}
             - {name: {{ upper $role }}_AGENT_PORT, value: {{ $agent.port | quote }}}

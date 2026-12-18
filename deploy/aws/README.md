@@ -2,6 +2,10 @@
 
 [lab.yaml](lab.yaml) provisions the infrastructure only. The EC2 machines are the EKS workers. The ECS cluster stays idle until a standalone Fargate task starts. Use the [EKS chart](Chart.yaml) and [ECS task](check.yaml) separately.
 
+For Aurora, use the [staging and production guide](../../environment/README.md). It covers the separate data stacks, schema bootstrap and daily compute teardown. The original Atlas instructions below still apply to the Atlas path.
+
+For GitHub Actions, follow the [release procedure](DELIVERY.md) instead of the local image release steps.
+
 ## File guide
 
 | File | Purpose |
@@ -9,6 +13,7 @@
 | [access.yaml](access.yaml) | CloudFormation IAM roles for the `mara-access` stack |
 | [lab.yaml](lab.yaml) | CloudFormation network, EKS, EC2 workers, ECS and ECR |
 | [check.yaml](check.yaml) | CloudFormation one-off ECS regression check |
+| [cloudwatch.yaml](cloudwatch.yaml) | Optional `mara-cloudwatch` stack for EKS pod and replica metrics |
 | [Chart.yaml](Chart.yaml), [values.yaml](values.yaml) and [templates/](templates/) | Helm chart, agent and inference scaling limits, and Kubernetes workloads |
 | [autoscaler.yaml](autoscaler.yaml) | EC2 worker scaling settings for the separate Cluster Autoscaler chart |
 | [queue.test.yaml](queue.test.yaml) | Prometheus queue signal tests |
@@ -37,7 +42,7 @@ aws sts get-caller-identity --query Arn --output text
 
 Expect `assumed-role/MaraLabDeployer/` in the result. Use the same profile for CloudFormation, EKS, ECR, Helm and teardown. A session lasts at most one hour. Renew before cleanup. The one-hour session does not terminate infrastructure or delete the roles. [AWS CLI role profiles](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html).
 
-**Authority and limits.** The deployment role operates in Singapore on the two named stacks `mara-lab` and `mara-lab-check`. It can create billable resources. It can manage network resources tagged `Project=mara-lab`, including any pre-existing ones with that tag. Reserve the tag and the `mara-lab` name prefix for this sandbox. The worker launch check requires a CloudFormation call chain, the lab tag and `m7i-flex.large`. An ordinary untagged CLI launch should still be denied. The role passes only the six pre-created service roles to listed services and can create service-linked roles for EKS, its node groups, Auto Scaling and ECS. It cannot create arbitrary IAM roles, edit IAM policies or grant itself permissions. The CloudFormation role setup is separate from Atlas administration.
+**Authority and limits.** The deployment role operates in Singapore on the two named stacks `mara-lab` and `mara-lab-check`. It can create billable resources. It can manage network resources tagged `Project=mara-lab`, including any pre-existing ones with that tag. Reserve the tag and the `mara-lab` name prefix for this sandbox. The worker launch check requires a CloudFormation call chain, the lab tag and `m7i-flex.large`. An ordinary untagged CLI launch should still be denied. The role can pass the six lab service roles and the named Aurora workload roles to their listed services and can create service-linked roles for EKS, its node groups, Auto Scaling and ECS. It cannot create arbitrary IAM roles, edit IAM policies or grant itself permissions. The CloudFormation role setup is separate from Atlas administration.
 
 ## Updating an existing access stack
 
@@ -131,7 +136,29 @@ kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml
 
 Verify the status lists the expected group with minimum 3 and maximum 4. An agent or inference HPA can request replicas that fit on the existing nodes. Only unschedulable pods that would fit on a fresh worker can trigger scale-out. A fourth CPU worker increases the estimated hourly baseline to US$1.06 before disk and IP costs. During a load test, watch `kubectl -n mara get hpa,pods -w` alongside `kubectl get nodes -w`. Confirm any fourth worker drains after demand drops and pods can move. Volume placement or disruption constraints may prevent scale-in. Additional replicas may stay Pending at the cap.
 
+## Watch agent scaling in CloudWatch
+
+Once `mara-lab` and its EKS Pod Identity agent are active, an administrator can create the separate **mara-cloudwatch** stack in [CloudFormation in Singapore](https://ap-southeast-1.console.aws.amazon.com/cloudformation/home?region=ap-southeast-1#/stacks). Upload [cloudwatch.yaml](cloudwatch.yaml) and review the named IAM role, performance log group and EKS add-on before creating it. Skip this step if the stack already exists. The collector uses a dedicated role. Application log forwarding and Application Signals stay off. [CloudWatch charges](https://aws.amazon.com/cloudwatch/pricing/) can accrue even when the store is idle.
+
+With the lab kubeconfig selected, verify one collector per Linux worker and check the autoscalers.
+
+```sh
+aws --profile mara-lab --region ap-southeast-1 eks describe-addon --cluster-name mara-lab --addon-name amazon-cloudwatch-observability --query 'addon.{Status:status,Issues:health.issues}'
+kubectl -n amazon-cloudwatch rollout status daemonset/cloudwatch-agent --timeout=2m
+kubectl -n mara get hpa
+```
+
+Open the [Product agent graph][product-graph] in Singapore. It shows the last 15 minutes in one-minute intervals. The left axis shows how many pods Kubernetes wants (`replicas_desired`) and how many can serve traffic (`replicas_ready`). The lines overlap when these counts match. The right axis shows average CPU usage. Switch to **Data table** for exact values.
+
+For CPU per replica, choose **Metrics → ContainerInsights** and select `pod_cpu_usage_total` with the dimensions `ClusterName=mara-lab`, `Namespace=mara`, `PodName=product-agent-service` and `FullPodName`. Repeat for `planner-agent-service` and `profile-agent-service`. The HPA compares CPU with the pod request, whereas [pod_cpu_utilization](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Container-Insights-metrics-enhanced-EKS.html) uses node capacity.
+
+[product-graph]: <https://ap-southeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-southeast-1#metricsV2:graph=~(metrics~(~(~'ContainerInsights~'replicas_desired~'ClusterName~'mara-lab~'Namespace~'mara~'PodName~'product-agent-service~(label~'Product*20desired~yAxis~'left))~(~'ContainerInsights~'replicas_ready~'ClusterName~'mara-lab~'Namespace~'mara~'PodName~'product-agent-service~(label~'Product*20ready~yAxis~'left))~(~'ContainerInsights~'pod_cpu_usage_total~'ClusterName~'mara-lab~'Namespace~'mara~'PodName~'product-agent-service~(label~'Product*20CPU~yAxis~'right)))~view~'timeSeries~region~'ap-southeast-1~stat~'Average~period~60~start~'-PT15M~end~'P0D~stacked~false~title~'MARA*20product*20agent*20-*20replica*20count*20and*20CPU)>
+
+Collection starts at installation. Earlier traffic is not backfilled. The one-day retention applies to `/aws/containerinsights/mara-lab/performance` events only.
+
 ## Remove the lab
+
+**If installed, remove `mara-cloudwatch` before deleting the cluster.** Save any performance events you need first. An administrator can delete this stack in CloudFormation and verify `DELETE_COMPLETE`. This removes the add-on, its Pod Identity association, dedicated role and performance log group. `lab.sh down` does not remove this separate stack.
 
 Check the lab account, template, VPC and project before deleting anything. For a managed Atlas run, export the data you need first. If a separate `mara-lab-atlas` stack holds the interface endpoint, remove that specific endpoint from Atlas and delete its CloudFormation stack before deleting the VPC. Atlas compute, backup and endpoint services have a separate lifecycle. Terminate only the intended disposable cluster and remove its unused endpoint service, then confirm billing in Atlas. `lab.sh down` does not terminate an Atlas cluster.
 

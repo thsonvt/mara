@@ -4,6 +4,8 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   sendChat,
   getChatModels,
+  getStorageBackend,
+  StorageBackend,
   getTrace,
   getAgents,
   getProfile,
@@ -65,15 +67,26 @@ const SAMPLE_QUERIES_BY_USER: Record<string, string[]> = {
   ],
 };
 
-const TAB_ORDER = ["customer", "agents", "trace", "mongo"] as const;
+const TAB_ORDER = ["customer", "agents", "trace", "database"] as const;
 type TabName = (typeof TAB_ORDER)[number];
 const onEks = process.env.NEXT_PUBLIC_MARA_LOCAL === "eks";
+
+function agentInfrastructure(storage: StorageBackend | undefined, model: string) {
+  if (!storage) return "Google ADK · A2A · Storage unconfirmed";
+  const inference = model ? "Amazon Bedrock" : onEks ? "Qwen on EC2" : "llama.cpp";
+  const runtime = `Google ADK · ${onEks ? "EKS" : "A2A"} · ${inference}`;
+  if (storage === "aurora") return `${runtime} · Aurora PostgreSQL · Full-text search`;
+  if (onEks) return `${runtime} · MongoDB · Text search`;
+  if (process.env.NEXT_PUBLIC_MARA_LOCAL === "1") return `${runtime} · MongoDB Local · Text search`;
+  return "Google ADK · A2A · MongoDB Atlas · Voyage AI";
+}
 
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [recommendedNames, setRecommendedNames] = useState<string[]>([]);
   const [input, setInput] = useState("");
   const [models, setModels] = useState<Record<string, string>>({});
+  const [storage, setStorage] = useState<StorageBackend>();
   const [model, setModel] = useState("");
   const [selectedUser, setSelectedUser] = useState(USERS[0]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -106,12 +119,14 @@ export default function ChatPage() {
   }
 
   const activeTabIndex = TAB_ORDER.indexOf(activeTab);
+  const databaseLabel = storage === "aurora" ? "Aurora" : storage === "mongodb" ? "MongoDB" : "Database";
   const traceCount = trace?.toolInvocations.length ?? 0;
   const sampleQueries =
     SAMPLE_QUERIES_BY_USER[selectedUser.id] ?? SAMPLE_QUERIES_BY_USER.user001;
 
   useEffect(() => {
     setMounted(true);
+    getStorageBackend().then(setStorage).catch(() => setStorage(undefined));
     getChatModels().then(setModels).catch(() => setModels({}));
   }, []);
   useEffect(() => {
@@ -456,12 +471,8 @@ export default function ChatPage() {
 
               <Tab name={<span className="flex items-center gap-1.5"><Icon glyph="AIModel" size={14} />Agents</span>}>
                 <div className="p-4 pt-3">
-                  <WhyMongoDBBanner title="🍃 Why MongoDB for Agentic AI">
-                    {process.env.NEXT_PUBLIC_MARA_LOCAL === "eks"
-                      ? `Google ADK · EKS · ${model ? "Amazon Bedrock" : "Qwen on EC2"} · MongoDB · Text search`
-                      : process.env.NEXT_PUBLIC_MARA_LOCAL === "1"
-                      ? `Google ADK · A2A · ${model ? "Amazon Bedrock" : "llama.cpp"} · MongoDB Local · Text search`
-                      : "Google ADK · A2A · MongoDB Atlas · Voyage AI"}
+                  <WhyMongoDBBanner title={storage === "mongodb" ? "🍃 Why MongoDB for Agentic AI" : "Agent infrastructure"}>
+                    {agentInfrastructure(storage, model)}
                   </WhyMongoDBBanner>
                   <Description
                     className="mb-2 mt-2 block text-xs uppercase tracking-wide text-gray-500"
@@ -499,13 +510,14 @@ export default function ChatPage() {
 
               <Tab name={<span className="flex items-center gap-1.5"><Icon glyph="MagnifyingGlass" size={14} />Trace{traceCount > 0 ? ` (${traceCount})` : ""}</span>}>
                 <div className="p-4 pt-3">
-                  <TracePanel invocations={trace?.toolInvocations ?? []} />
+                  <TracePanel databaseLabel={databaseLabel} invocations={trace?.toolInvocations ?? []} />
                 </div>
               </Tab>
 
-              <Tab name={<span className="flex items-center gap-1.5"><Icon glyph="Database" size={14} />MongoDB</span>}>
+              <Tab name={<span className="flex items-center gap-1.5"><Icon glyph="Database" size={14} />{databaseLabel}</span>}>
                 <div className="p-4 pt-3">
                   <MongoDocViewer
+                    storage={storage}
                     session={trace?.session ?? {}}
                     memory={profile?.memory ?? {}}
                     products={trace?.products ?? []}
@@ -520,7 +532,7 @@ export default function ChatPage() {
           )}
         </div>
       </dialog>
-      <WhyMongoDBModal open={showWhyModal} onClose={() => setShowWhyModal(false)} />
+      {storage === "mongodb" && <WhyMongoDBModal open={showWhyModal} onClose={() => setShowWhyModal(false)} />}
     </Storefront>
   );
 }

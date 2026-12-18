@@ -1,0 +1,75 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: MARA Singapore lab - EKS Container Insights metrics with a dedicated Pod Identity and one day of performance events.
+Rules:
+  SingaporeOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
+        AssertDescription: This stack is for the Singapore lab.
+Resources:
+  CollectorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MaraLabCloudWatchRole
+      Description: Infrastructure metrics from the MARA CloudWatch agent only
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: pods.eks.amazonaws.com}
+            Action: [sts:AssumeRole, sts:TagSession]
+            Condition:
+              StringEquals:
+                aws:RequestTag/eks-cluster-arn: !Sub 'arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/mara-lab'
+                aws:RequestTag/kubernetes-namespace: amazon-cloudwatch
+                aws:RequestTag/kubernetes-service-account: cloudwatch-agent
+      Policies:
+        - PolicyName: PublishMaraContainerInsights
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: PublishPerformanceEvents
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:DescribeLogStreams
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/containerinsights/mara-lab/performance:*'
+              - Sid: ReadInfrastructureMetadata
+                Effect: Allow
+                Action: [ec2:DescribeVolumes, ec2:DescribeTags, logs:DescribeLogGroups]
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:RequestedRegion: !Ref 'AWS::Region'}
+              - Sid: PublishContainerMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: ContainerInsights
+                    aws:RequestedRegion: !Ref 'AWS::Region'
+  PerformanceEvents:
+    Type: AWS::Logs::LogGroup
+    DependsOn: CollectorRole
+    Properties:
+      LogGroupName: /aws/containerinsights/mara-lab/performance
+      RetentionInDays: 1
+  CloudWatchObservability:
+    Type: AWS::EKS::Addon
+    DependsOn: PerformanceEvents
+    Properties:
+      ClusterName: mara-lab
+      AddonName: amazon-cloudwatch-observability
+      AddonVersion: v8.0.1-eksbuild.1
+      ResolveConflicts: NONE
+      PreserveOnDelete: false
+      PodIdentityAssociations:
+        - ServiceAccount: cloudwatch-agent
+          RoleArn: !GetAtt CollectorRole.Arn
+      ConfigurationValues: >-
+        {"containerInsights":{"enabled":true},"containerLogs":{"enabled":false},"applicationSignals":{"enabled":false},"otlp":{"enabled":false},"otelContainerInsights":{"enabled":false},"otelPrometheusMonitor":{"enabled":false},"dcgmExporter":{"enabled":false},"neuronMonitor":{"enabled":false}}
+Outputs:
+  Collector:
+    Value: !Ref CloudWatchObservability
+  LogGroup:
+    Value: !Ref PerformanceEvents

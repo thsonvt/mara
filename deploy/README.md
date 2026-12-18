@@ -6,6 +6,8 @@
 
 The scaling lab uses [Atlas Infinite](#atlas-infinite) with `MONGODB_MODE=atlas`. The default `local` chart setting keeps the disposable in-cluster database for smoke tests and omits Atlas elasticity. Neither mode changes Mac Compose.
 
+The [Aurora PostgreSQL migration plan](../docs/AURORA_MIGRATION.md) covers the Aurora Serverless v2 option with persistent data and disposable 2–4 hour EKS sessions.
+
 ```mermaid
 flowchart TB
   Browser[Mac browser] -->|private tunnel| UI[Next.js]

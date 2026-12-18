@@ -9,8 +9,8 @@ from google.adk.agents import LlmAgent
 
 from ..common.errors import on_model_error
 from ..common.model import build_model
-from . import compact
 from ..common.tools import search_products
+from . import compact
 
 INSTRUCTION = """\
 You are the Product Search Agent — a specialist in finding products from the catalog.
@@ -32,7 +32,7 @@ def build_product_agent() -> LlmAgent:
     return LlmAgent(
         name="ProductAgent",
         description=(
-            "Specializes in product discovery using hybrid semantic vector search "
+            "Specializes in product discovery using catalog search "
             "combined with structured attribute filters"
         ),
         model=build_model(),

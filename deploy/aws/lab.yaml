@@ -2,6 +2,11 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: Disposable MARA lab with EKS on EC2, an idle ECS cluster and private images.
 
 Parameters:
+  DataEnvironment:
+    Type: String
+    AllowedValues: [none, staging, production]
+    Default: none
+    Description: Select exactly one Aurora environment or none for the MongoDB modes.
   BootstrapWorkers:
     Type: String
     AllowedValues: ['yes', 'no']
@@ -19,6 +24,7 @@ Rules:
         AssertDescription: Deploy the lab in ap-southeast-1.
 
 Conditions:
+  UseAurora: !Not [!Equals [!Ref DataEnvironment, none]]
   CreatingWorkers: !Equals [!Ref BootstrapWorkers, 'yes']
 
 Resources:
@@ -177,9 +183,50 @@ Resources:
     DependsOn: PodIdentity
     Properties:
       ClusterName: !Ref Cluster
-      Namespace: mara
+      Namespace: !If [UseAurora, !Sub 'mara-${DataEnvironment}', mara]
       ServiceAccount: mara-gateway
       RoleArn: !ImportValue MaraLabGatewayRoleArn
+
+  OrchestratorIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: !Sub 'mara-${DataEnvironment}'
+      ServiceAccount: mara-orchestrator
+      RoleArn:
+        Fn::ImportValue: !Sub 'mara-${DataEnvironment}-data-OrchestratorRoleArn'
+  PlannerIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: !Sub 'mara-${DataEnvironment}'
+      ServiceAccount: mara-planner
+      RoleArn:
+        Fn::ImportValue: !Sub 'mara-${DataEnvironment}-data-PlannerRoleArn'
+  ProductIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: !Sub 'mara-${DataEnvironment}'
+      ServiceAccount: mara-product
+      RoleArn:
+        Fn::ImportValue: !Sub 'mara-${DataEnvironment}-data-ProductRoleArn'
+  ProfileIdentity:
+    Type: AWS::EKS::PodIdentityAssociation
+    Condition: UseAurora
+    DependsOn: PodIdentity
+    Properties:
+      ClusterName: !Ref Cluster
+      Namespace: !Sub 'mara-${DataEnvironment}'
+      ServiceAccount: mara-profile
+      RoleArn:
+        Fn::ImportValue: !Sub 'mara-${DataEnvironment}-data-ProfileRoleArn'
 
   EcsCluster:
     Type: AWS::ECS::Cluster

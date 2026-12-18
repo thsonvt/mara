@@ -82,6 +82,10 @@ For the implementation, compare [MongoDB’s MARA reference architecture](https:
 
 ## 3. Deployment and environments
 
+The [AWS environments](../environment/README.md) use a single EKS release per session with separate Aurora clusters for staging and production. The sections below describe the inherited Kanopy deployment.
+
+### Original Kanopy deployment
+
 ![Four production releases. Inside App, Next.js calls the FastAPI sidecar. FastAPI calls PlannerAgent, which consults ProfileAgent for shopper preferences and ProductAgent for catalog matches.](./mara-production.png)
 
 [Open full-size diagram](./mara-production.png) · [Edit in the private Excalidraw workspace](https://app.excalidraw.com/s/8fAwH215Qqk/70IfH6V4Ejd)
@@ -94,10 +98,10 @@ The [Drone pipeline](../.drone.yml) defines staging from the `staging` branch an
 
 | Release | Staging values | Production values | What to inspect in production |
 |---|---|---|---|
-| **App** | [staging-app](../environment/staging-app.yaml) | [production-app](../environment/production-app.yaml) | `sidecarContainers` puts FastAPI beside Next.js. The [API](../backend/app/services/orchestrator.py) uses the planner URL for chat and all three URLs for discovery. Drone sets the frontend proxy target at build time. |
-| **Planner** | [staging-planner](../environment/staging-planner.yaml) | [production-planner](../environment/production-planner.yaml) | `SERVICE=planner` selects the [coordinator](../backend/app/agents/planner_agent.py). `PROFILE_AGENT_URL` and `PRODUCT_AGENT_URL` tell it where to discover the two remote tools. |
-| **Profile** | [staging-profile](../environment/staging-profile.yaml) | [production-profile](../environment/production-profile.yaml) | `SERVICE=profile` selects the [memory specialist](../backend/app/agents/profile_agent.py). Its tools read customer data and can update long-term memory. It has no catalog search tool. |
-| **Product** | [staging-product](../environment/staging-product.yaml) | [production-product](../environment/production-product.yaml) | `SERVICE=product` selects the [catalog specialist](../backend/app/agents/product_agent.py). This file specifies `voyage-4-large` for documents, `voyage-4-lite` for queries and `rerank-2.5` for ranking. Those settings concern retrieval. The chat model comes from `LLM_MODEL`. |
+| **App** | [staging-app](../environment/kanopy/staging-app.yaml) | [production-app](../environment/kanopy/production-app.yaml) | `sidecarContainers` puts FastAPI beside Next.js. The [API](../backend/app/services/orchestrator.py) uses the planner URL for chat and all three URLs for discovery. Drone sets the frontend proxy target at build time. |
+| **Planner** | [staging-planner](../environment/kanopy/staging-planner.yaml) | [production-planner](../environment/kanopy/production-planner.yaml) | `SERVICE=planner` selects the [coordinator](../backend/app/agents/planner_agent.py). `PROFILE_AGENT_URL` and `PRODUCT_AGENT_URL` tell it where to discover the two remote tools. |
+| **Profile** | [staging-profile](../environment/kanopy/staging-profile.yaml) | [production-profile](../environment/kanopy/production-profile.yaml) | `SERVICE=profile` selects the [memory specialist](../backend/app/agents/profile_agent.py). Its tools read customer data and can update long-term memory. It has no catalog search tool. |
+| **Product** | [staging-product](../environment/kanopy/staging-product.yaml) | [production-product](../environment/kanopy/production-product.yaml) | `SERVICE=product` selects the [catalog specialist](../backend/app/agents/product_agent.py). This file specifies `voyage-4-large` for documents, `voyage-4-lite` for queries and `rerank-2.5` for ranking. Those settings concern retrieval. The chat model comes from `LLM_MODEL`. |
 
 **Why four releases for five services?** Inside the app pod the frontend can reach its sidecar at `localhost:8080`. Each agent has its own Kubernetes Service, advertising port 80 to A2A callers while listening on 8080 inside its container. The [backend entrypoint](../backend/docker-entrypoint.sh) selects a role from `SERVICE`. The shared code and pipeline still couple releases operationally.
 

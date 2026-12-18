@@ -1,5 +1,30 @@
-{{- if not (has .Values.mongodbMode (list "local" "atlas")) }}
-{{- fail "mongodbMode must be local or atlas" }}
+{{- if not (has .Values.mongodbMode (list "local" "atlas" "aurora")) }}
+{{- fail "mongodbMode must be local, atlas or aurora" }}
+{{- end }}
+{{- if and .Values.inferenceOnly (eq .Values.mongodbMode "aurora") }}
+{{- fail "Release Aurora directly without inferenceOnly" }}
+{{- end }}
+{{- if eq .Values.mongodbMode "aurora" }}
+{{- $env := required "Load the staging or production app values" .Values.environment }}
+{{- if or (not (has $env (list "staging" "production"))) (ne .Release.Namespace (printf "mara-%s" $env)) }}
+{{- fail "Aurora environment and namespace must match" }}
+{{- end }}
+{{- $cluster := required "Set aurora.clusterArn" .Values.aurora.clusterArn }}
+{{- if not (regexMatch (printf "^arn:aws:rds:ap-southeast-1:[0-9]{12}:cluster:mara-%s-data$" $env) $cluster) }}
+{{- fail "Aurora cluster must belong to this environment in Singapore" }}
+{{- end }}
+{{- $account := index (splitList ":" $cluster) 4 }}
+{{- range $role := list "orchestrator" "planner" "profile" "product" }}
+{{- if and (ne $role "orchestrator") (ne (index $.Values.agents $role).environment $env) }}
+{{- fail (printf "Load matching %s values for %s" $role $env) }}
+{{- end }}
+{{- $secret := required (printf "Missing %s secret ARN" $role) (index $.Values.aurora.secretArns $role) }}
+{{- if not (hasPrefix (printf "arn:aws:secretsmanager:ap-southeast-1:%s:secret:mara-%s-data-" $account $env) $secret) }}
+{{- fail (printf "Wrong account or environment for %s secret" $role) }}
+{{- end }}
+{{- end }}
+{{- else if .Values.environment }}
+{{- fail "AWS environment values require Aurora" }}
 {{- end }}
 {{- $services := dict "qwen" 18383 }}
 {{- if not .Values.inferenceOnly }}
@@ -14,7 +39,16 @@ data:
   {{- if eq .Values.mongodbMode "local" }}
   MONGODB_URI: "mongodb://mongo:27017/?directConnection=true"
   {{- end }}
+  {{- if eq .Values.mongodbMode "aurora" }}
+  MARA_ENV: {{ .Values.environment | quote }}
+  MARA_STORAGE: aurora
+  AWS_REGION: ap-southeast-1
+  AWS_DEFAULT_REGION: ap-southeast-1
+  AWS_EC2_METADATA_DISABLED: "true"
+  AURORA_CLUSTER_ARN: {{ required "Set aurora.clusterArn" .Values.aurora.clusterArn | quote }}
+  {{- else }}
   MONGODB_DATABASE: mara
+  {{- end }}
   MARA_TEXT_ONLY: "1"
   MARA_BEDROCK: "1"
   MARA_COMPACT_QWEN: "1"
@@ -29,6 +63,15 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: mara-gateway
+{{- if eq .Values.mongodbMode "aurora" }}
+{{- range $role := list "orchestrator" "planner" "profile" "product" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mara-{{ $role }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -77,6 +120,9 @@ spec:
       {{- end }}
     spec:
       automountServiceAccountToken: false
+      {{- if and (eq $name "orchestrator") (eq $.Values.mongodbMode "aurora") }}
+      serviceAccountName: mara-orchestrator
+      {{- end }}
       {{- if eq $name "qwen" }}
       terminationGracePeriodSeconds: 180
       topologySpreadConstraints:
@@ -109,6 +155,9 @@ spec:
             - name: MONGODB_URI
               valueFrom:
                 secretKeyRef: {name: mara-atlas, key: orchestrator}
+            {{- else if eq $.Values.mongodbMode "aurora" }}
+            - name: AURORA_SECRET_ARN
+              value: {{ required "Set aurora.secretArns.orchestrator" $.Values.aurora.secretArns.orchestrator | quote }}
             {{- end }}
           readinessProbe:
             httpGet: {path: /api/chat/models, port: http}
