@@ -224,6 +224,14 @@ Resources:
                 Effect: Allow
                 Action: iam:GetRole
                 Resource: !Sub 'arn:aws:iam::${AWS::AccountId}:role/aws-service-role/eks-nodegroup.amazonaws.com/AWSServiceRoleForAmazonEKSNodegroup'
+              - Sid: InspectAuroraPodRoles
+                Effect: Allow
+                Action: iam:GetRole
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-OrchestratorRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-PlannerRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-ProductRole
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/MaraData-${DataEnvironment}-ProfileRole
               - Sid: EksWorkloadRoles
                 Effect: Allow
                 Action: iam:PassRole

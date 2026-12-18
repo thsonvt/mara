@@ -13,6 +13,9 @@ case "$*" in
   *"get-caller-identity"*) echo "arn:aws:sts::000000000000:assumed-role/${TEST_ROLE:-MaraLabDeployer}/test" ;;
   *"iam get-role --role-name AWSServiceRoleForAmazonEKSNodegroup"*)
     echo "An error occurred (${ROLE_ERROR:-AccessDenied})" >&2; exit 254 ;;
+  "iam get-role --role-name MaraData-"*)
+    [[ "$4" == "MaraData-$MARA_ENV-"* && "$4" != "${DENIED_ROLE:-}" ]] || exit 254
+    echo "$4" ;;
   *"describe-stacks --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
     echo "${OLD_STATUS:-DELETE_COMPLETE}" ;;
   *"describe-stack-events --stack-name arn:aws:cloudformation:ap-southeast-1:000000000000:stack/mara-lab/old"*)
@@ -86,6 +89,7 @@ MARA_ENV=staging MISSING_ROLE=Product expect_block 'mara-staging-data-ProductSec
 MARA_ENV=staging CLUSTER=mara-production-data expect_block 'mara-staging-data-ClusterArn' preflight
 MARA_ENV=production ROLE_ENV=staging expect_block 'mara-production-data-OrchestratorRoleArn' preflight
 MARA_ENV=production SECRET_STACK=mara-staging-data expect_block 'mara-production-data-OrchestratorSecretArn' preflight
+MARA_ENV=staging DENIED_ROLE=MaraData-staging-ProfileRole expect_block 'Cannot inspect MaraData-staging-ProfileRole' up
 for env in staging production; do
   MARA_ENV=$env WORKER=m7i-flex.large ./deploy/aws/lab.sh preflight > "$tmp/output"
   grep -Fq "aurora, environment $env" "$tmp/output"

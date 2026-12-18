@@ -161,7 +161,14 @@ case "$1" in
       [[ $status == DELETE_COMPLETE ]] || die "Previous stack is $status. Check $0 status."
     fi
     check_worker_role
-    if [[ $data_env != none ]]; then load_aurora; fi
+    if [[ $data_env != none ]]; then
+      load_aurora
+      for role in Orchestrator Planner Profile Product; do
+        name="MaraData-$data_env-${role}Role"
+        [[ $(aws iam get-role --role-name "$name" --query Role.RoleName --output text) == "$name" ]] ||
+          die "Cannot inspect $name. Check the mara-access environment and iam:GetRole before creating EKS."
+      done
+    fi
     # Read the same regional export that CloudFormation uses for the node group.
     exports=$(aws cloudformation list-exports --output text --query "Exports[?starts_with(ExportingStackId, 'arn:aws:cloudformation:$AWS_REGION:$account:stack/mara-access/')].[Name,Value]")
     worker=$(awk '$1=="MaraLabWorkerInstanceType" {print $2}' <<< "$exports")
