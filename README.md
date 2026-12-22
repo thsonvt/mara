@@ -1,8 +1,8 @@
 # Multi-Agent Retail Advisor with Memory
 
-**MARA v1.0.0** · The [MIT license](LICENSE) applies to original contributions by thsonvt. See [NOTICE.md](NOTICE.md) for the scope and third-party material.
+**MARA v1.0.0** is an independent adaptation of [MongoDB Industry Solutions’ Multi-Agent Retail Advisor with Memory](https://github.com/mongodb-industry-solutions/multi-agent-retail-advisor-with-memory). It adds a local shopping demo, a Qwen setup and AWS deployment guides.
 
-This local MARA project builds on [MongoDB Industry Solutions’ original retail advisor](https://github.com/mongodb-industry-solutions/multi-agent-retail-advisor-with-memory/tree/e9182de155a53cec288dff913a944d5831fa6d81). See the [local product photo credits](frontend/public/gear/sources.txt) before reusing assets.
+The code is available under the [MIT License](LICENSE). See [License and credits](#license-and-credits) for MongoDB’s copyright notice and the separate terms for photography.
 
 **AWS migration** · [Aurora PostgreSQL, staging and production](environment/README.md) · [Learning plan](docs/AURORA_MIGRATION.md). [GitHub Actions CI and manual promotion](deploy/aws/DELIVERY.md) are separate. AWS delivery requires setup and approval.
 
@@ -159,3 +159,31 @@ curl http://localhost:9092/.well-known/agent-card.json   # product
 | `DELETE` | `/api/profile/{userId}/memory` | Reset a user's long-term memory |
 | `GET` | `/api/sessions/user/{userId}` | Recent sessions for a user |
 | `PUT` | `/api/sessions/{sessionId}/star` | Star/unstar a session |
+
+## License and credits
+
+MongoDB published the [original MARA code under MIT](https://github.com/mongodb-industry-solutions/multi-agent-retail-advisor-with-memory/blob/eecf5681c50f2f461877415ba583264983841be6/LICENSE). This adaptation uses the same [MIT License](LICENSE).
+
+- Copyright (c) 2026 MongoDB
+- Copyright (c) 2026 thsonvt (original contributions and modifications)
+
+When distributing copies or substantial portions of the software, include the [full license](LICENSE) with both copyright notices. See [NOTICE.md](NOTICE.md) for the upstream revisions and third-party materials.
+
+### Photography
+
+The forest banner is [*Pine forest in thick mist* by Alex Kulikov](https://unsplash.com/photos/pine-forest-in-thick-mist-GvvhfzaiEHg), used under the [Unsplash License](https://unsplash.com/license).
+
+The table lists the sites where the storefront jacket photos were found. The [source log](frontend/public/gear/sources.txt) includes each image URL. The MIT License excludes these photos. Permission to redistribute the jacket photos remains unverified.
+
+| Storefront photo | Source page |
+|---|---|
+| Cotopaxi Cielo | [Chalkr](https://chalkr.de/jacken/cotopaxi-cielo-rain-jacket-hardshelljacke.html) |
+| Columbia Watertight II | [Valhalla Pure Outfitters](https://vpo.ca/products/watertight-ii-jacket-mens) |
+| REI Co-op Rainier | [Men’s Journal](https://www.mensjournal.com/shopping/rei-co-op-rainier-rain-jacket-sale) |
+| Patagonia Torrentshell 3L | [Consortium](https://www.consortium.co.uk/patagonia-torrentshell-3l-jacket-current-blue-85240-cubl-146734.html) |
+| Marmot PreCip Eco | [MODIVO](https://modivo.pl/p/marmot-kurtka-przeciwdeszczowa-precip-eco-41500-zielony-regular-fit-0000300616017) |
+| The North Face Venture 2 | [ANA Mall](https://anamall.ana.co.jp/shop/g/g0265-nf0a2vd3-584250/) · [Image hosted by Modern Blue](https://www.modern-blue.com/cabinet/img563/nf0a2vd355.jpg) |
+| Outdoor Research Helium | [Backcountry](https://www.backcountry.com/outdoor-research-helium-jacket-mens) |
+| Arc’teryx Beta LT | [COEF](https://coef.nl/arc-teryx-beta-lt-jacket-blauw-00005716) |
+| Salomon Bonatti | [The Tribe Concept](https://thetribeconcept.com/products/bonatti-salomon-wp-jacket-surf-the-web) |
+| Arc’teryx Zeta SL | [Boardparadise](https://www.boardparadise.com/shop-by-brand/arcteryx/activewear/arcteryx-zeta-sl-jacket-mens-yukon/) |
